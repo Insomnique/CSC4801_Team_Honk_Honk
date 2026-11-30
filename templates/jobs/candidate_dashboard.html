@@ -382,7 +382,9 @@
     // Apply without leaving the page
     const alertModal = document.getElementById("alert-modal");
 
-    function openAlert() {
+    function openAlert(title, message) {
+        if (title) document.getElementById("alert-title").textContent = title;
+        if (message) document.querySelector("#alert-modal .alert-text").textContent = message;
         alertModal.classList.add("open");
         alertModal.setAttribute("aria-hidden", "false");
         document.getElementById("alert-ok").focus();
@@ -406,8 +408,14 @@
                 });
                 if (response.redirected) {
                     window.location.href = response.url;   // new application: go to My Applications
+                } else if (response.status === 409) {
+                    openAlert("Already Applied", "You have already applied to this job.");
+                } else if (response.status === 404) {
+                    openAlert("Job unavailable", "This job is no longer available.");
+                } else if (response.status === 403) {
+                    openAlert("Forbidden", "You cannot apply to this job.");
                 } else {
-                    openAlert();                           // already applied: show the popup
+                    openAlert("Error", "Something went wrong. Please try again.");
                 }
             } catch (err) {
                 applyForm.submit();                        // network problem: fall back to normal submit

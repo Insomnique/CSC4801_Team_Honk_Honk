@@ -922,6 +922,57 @@ class DeleteRaceTests(TransactionTestCase):
         if booking_exists:
             self.assertTrue(slot_exists)
 
+    def test_booking_racing_a_slot_delete_returns_404(self):
+        # Issue #9 case A: the slot is deleted while the booking is in flight, so the booking must report 404.
+        emp = User.objects.create_user(username="n_emp", email="n_emp@e.com", password="pw", role="employer")
+        cand = User.objects.create_user(username="n_cand", email="n_cand@e.com", password="pw", role="candidate")
+        job = Job.objects.create(employer=emp, title="NJ", description="d", required_skills=[])
+        app = Application.objects.create(candidate=cand, job=job, status="interviewing")
+        start = timezone.now() + timedelta(days=2)
+        slot = Slot.objects.create(employer=emp, start_time=start, end_time=start + timedelta(minutes=30))
+
+        out = self._race(
+            Slot, "is_booked",
+            delete=lambda: self._client(emp).post(reverse("jobs:slot_delete", args=[slot.pk])).status_code,
+            other=lambda: self._client(cand).post(reverse("jobs:book_slot", args=[slot.pk]), {"application_pk": str(app.pk)}).status_code,
+        )
+        self.assertEqual(out["delete"], 302, out)
+        self.assertEqual(out["other"], 404, out)
+        self.assertFalse(Booking.objects.exists())
+
+    def test_same_application_booking_two_slots_at_once_reports_application_conflict(self):
+        # Issue #9 case B: one application books two open slots at the same moment.
+        import threading
+        from django.db import connection
+        emp = User.objects.create_user(username="m_emp", email="m_emp@e.com", password="pw", role="employer")
+        cand = User.objects.create_user(username="m_cand", email="m_cand@e.com", password="pw", role="candidate")
+        job = Job.objects.create(employer=emp, title="MJ", description="d", required_skills=[])
+        app = Application.objects.create(candidate=cand, job=job, status="interviewing")
+        start = timezone.now() + timedelta(days=2)
+        slots = [
+            Slot.objects.create(employer=emp, start_time=start + timedelta(hours=h), end_time=start + timedelta(hours=h, minutes=30))
+            for h in (0, 1)
+        ]
+        barrier, out = threading.Barrier(2), {}
+
+        def book(slot):
+            try:
+                client = self._client(cand)
+                barrier.wait(5)
+                r = client.post(reverse("jobs:book_slot", args=[slot.pk]), {"application_pk": str(app.pk)})
+                out[slot.pk] = (r.status_code, r.content.decode())
+            finally:
+                connection.close()
+
+        threads = [threading.Thread(target=book, args=(s,)) for s in slots]
+        for t in threads: t.start()
+        for t in threads: t.join()
+        results = sorted(out.values())
+        self.assertEqual(results[0][0], 302, out)
+        self.assertEqual(results[1], (409, "Application already has a booking."), out)
+        self.assertEqual(Booking.objects.filter(application=app).count(), 1)
+
+
     def test_job_delete_racing_an_application_keeps_data_consistent(self):
         emp = User.objects.create_user(username="j_emp", email="j_emp@e.com", password="pw", role="employer")
         cand = User.objects.create_user(username="j_cand", email="j_cand@e.com", password="pw", role="candidate")

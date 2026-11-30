@@ -1,21 +1,14 @@
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
-from django.http import HttpResponse, HttpResponseForbidden
+from django.http import Http404, HttpResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 
 from accounts.models import CandidateProfile
 
-from .forms import JobForm
-from .matching import candidate_job_sort_key, employer_applicant_sort_key, match_score
-from .models import Application, Job
-
 from .forms import JobForm, SlotForm
-from .models import Application, Job, Slot
-
+from .matching import candidate_job_sort_key, employer_applicant_sort_key, match_score
 from .models import Application, Booking, Job, Slot
-from django.utils import timezone
-
-from django.http import Http404, HttpResponse, HttpResponseForbidden, JsonResponse
 
 def _employer_or_403(request):
     if request.user.role != "employer":
@@ -274,30 +267,35 @@ def book_slot(request, slot_pk):
     if request.method != "POST":
         return HttpResponseForbidden("POST only.")
 
-    slot = get_object_or_404(Slot, pk=slot_pk)
     application_pk = request.POST.get("application_pk", "")
     if not application_pk.isdigit():
         raise Http404("Application not found.")
-    app = get_object_or_404(Application, pk=application_pk)
-
-    # Rule 1: candidate owns the application
-    if app.candidate_id != request.user.id:
-        return HttpResponseForbidden("Not your application.")
-    # Rule 2: slot belongs to the employer of the application's job
-    if slot.employer_id != app.job.employer_id:
-        return HttpResponseForbidden("Slot is not from this job's employer.")
-    # Rule 3: application status is interviewing
-    if app.status != Application.Status.INTERVIEWING:
-        return HttpResponse("Application is not in Interviewing status.", status=409)
-    # Rule 4: slot is in the future
-    if slot.start_time <= timezone.now():
-        return HttpResponse("Slot is not in the future.", status=409)
-    # Rule 5: application has no existing booking
-    if Booking.objects.filter(application=app).exists():
-        return HttpResponse("Application already has a booking.", status=409)
 
     try:
         with transaction.atomic():
+            # Lock the slot, then the application, so a concurrent booking or delete waits its turn
+            # and every rule below is checked against the latest committed data (issue #9)
+            slot = get_object_or_404(Slot.objects.select_for_update(), pk=slot_pk)
+            app = get_object_or_404(Application.objects.select_for_update(), pk=application_pk)
+
+            # Rule 1: candidate owns the application
+            if app.candidate_id != request.user.id:
+                return HttpResponseForbidden("Not your application.")
+            # Rule 2: slot belongs to the employer of the application's job
+            if slot.employer_id != app.job.employer_id:
+                return HttpResponseForbidden("Slot is not from this job's employer.")
+            # Rule 3: application status is interviewing
+            if app.status != Application.Status.INTERVIEWING:
+                return HttpResponse("Application is not in Interviewing status.", status=409)
+            # Rule 4: slot is in the future and not already booked
+            if slot.start_time <= timezone.now():
+                return HttpResponse("Slot is not in the future.", status=409)
+            if slot.is_booked():
+                return HttpResponse("Slot already booked", status=409)
+            # Rule 5: application has no existing booking
+            if Booking.objects.filter(application=app).exists():
+                return HttpResponse("Application already has a booking.", status=409)
+
             Booking.objects.create(application=app, slot=slot)
     except IntegrityError:
         return HttpResponse("Slot already booked", status=409)

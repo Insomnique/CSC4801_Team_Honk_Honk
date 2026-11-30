@@ -367,6 +367,19 @@ class ApplicationTests(TestCase):
         self.job.refresh_from_db()
         self.assertFalse(self.job.is_deleted)
 
+    def test_dashboard_template_branches_on_404(self):
+        """Issue #10: dashboard apply JS must distinguish 404 from 409."""
+        from accounts.models import CandidateProfile
+        cand = User.objects.create_user(
+            username="t10_cand", email="t10@example.com",
+            password="pw", role="candidate",
+        )
+        CandidateProfile.objects.create(user=cand, display_name="T10", skills=["Python"])
+        self.client.login(username="t10_cand", password="pw")
+        response = self.client.get(reverse("jobs:candidate_dashboard"))
+        self.assertContains(response, "response.status === 404")
+        self.assertContains(response, "response.status === 409")
+
 class ApplicantManagementTests(TestCase):
     def setUp(self):
         from accounts.models import CandidateProfile

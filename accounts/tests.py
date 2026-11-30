@@ -1,6 +1,7 @@
 from django.test import TestCase
 from django.urls import reverse
-
+from django.db import IntegrityError, transaction
+from django.test import TransactionTestCase
 from .models import User
 
 
@@ -199,3 +200,29 @@ class ProfileTests(TestCase):
     def test_root_redirects_to_home(self):
         response = self.client.get("/")
         self.assertRedirects(response, reverse("accounts:home"), fetch_redirect_response=False)
+
+class EmailUniquenessRaceTests(TransactionTestCase):
+    """FP-AUTH-1: email uniqueness enforced at the DB level, not just the form."""
+
+    def test_duplicate_email_at_db_level_raises_integrity_error(self):
+        User.objects.create_user(
+            username="first", email="dup@example.com", password="pw"
+        )
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                User.objects.create_user(
+                    username="second", email="dup@example.com", password="pw"
+                )
+        self.assertEqual(
+            User.objects.filter(email__iexact="dup@example.com").count(), 1
+        )
+
+    def test_case_insensitive_duplicate_raises(self):
+        User.objects.create_user(
+            username="first", email="dup@example.com", password="pw"
+        )
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                User.objects.create_user(
+                    username="second", email="DUP@example.com", password="pw"
+                )

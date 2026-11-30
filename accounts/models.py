@@ -1,5 +1,6 @@
 from django.contrib.auth.models import AbstractUser
 from django.db import models
+from django.db.models.functions import Lower
 
 
 class User(AbstractUser):
@@ -12,6 +13,15 @@ class User(AbstractUser):
         choices=Role.choices,
         default=Role.CANDIDATE,
     )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                Lower("email"),
+                name="uniq_user_email_ci",
+                violation_error_message="A user with that email already exists.",
+            )
+        ]
 
 class CandidateProfile(models.Model):
     user = models.OneToOneField(

@@ -3,6 +3,7 @@ from django.contrib.auth.decorators import login_required
 from django.http import HttpResponseForbidden
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.db import IntegrityError, transaction
 
 from .forms import (
     CandidateProfileForm,
@@ -26,9 +27,17 @@ def register(request):
     if request.method == "POST":
         form = RegisterForm(request.POST)
         if form.is_valid():
-            user = form.save()
-            login(request, user)
-            return redirect("accounts:dashboard")
+            try:
+                with transaction.atomic():
+                    user = form.save()
+            except IntegrityError:
+                form.add_error(
+                    "email",
+                    "A user with that email already exists.",
+                )
+            else:
+                login(request, user)
+                return redirect("accounts:dashboard")
     else:
         form = RegisterForm()
 

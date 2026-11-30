@@ -247,6 +247,8 @@ def bookable_slots(request, application_pk):
     app = get_object_or_404(Application, pk=application_pk)
     if app.candidate_id != request.user.id:
         return HttpResponseForbidden("Not your application.")
+    if app.status != Application.Status.INTERVIEWING:
+        return HttpResponse("Application is not in Interviewing status.", status=409)
 
     slots = Slot.objects.filter(
         employer=app.job.employer,

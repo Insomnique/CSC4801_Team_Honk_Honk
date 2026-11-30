@@ -648,6 +648,33 @@ class BookingEligibilityTests(TestCase):
         response = self.client.get(reverse("jobs:bookable_slots", args=[self.app.pk]))
         self.assertEqual(response.status_code, 200)
 
+    def test_bookable_slots_409_for_pending_application(self):
+        """Issue #11: Pending application must not see booking slots."""
+        self.app.status = "pending"
+        self.app.save()
+        self.client.login(username="bcand", password="pw")
+        response = self.client.get(reverse("jobs:bookable_slots", args=[self.app.pk]))
+        self.assertEqual(response.status_code, 409)
+        self.assertContains(response, "not in Interviewing", status_code=409)
+
+    def test_bookable_slots_409_for_rejected_application(self):
+        """Issue #11: Rejected application must not see booking slots."""
+        self.app.status = "rejected"
+        self.app.save()
+        self.client.login(username="bcand", password="pw")
+        response = self.client.get(reverse("jobs:bookable_slots", args=[self.app.pk]))
+        self.assertEqual(response.status_code, 409)
+        self.assertContains(response, "not in Interviewing", status_code=409)
+
+    def test_bookable_slots_409_for_accepted_application(self):
+        """Issue #11: Accepted application must not see booking slots."""
+        self.app.status = "accepted"
+        self.app.save()
+        self.client.login(username="bcand", password="pw")
+        response = self.client.get(reverse("jobs:bookable_slots", args=[self.app.pk]))
+        self.assertEqual(response.status_code, 409)
+        self.assertContains(response, "not in Interviewing", status_code=409)
+
 
 class AtomicityTests(TestCase):
     """FP-SCHED-3: DB-level constraint, not application-level check."""

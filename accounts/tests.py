@@ -226,3 +226,72 @@ class EmailUniquenessRaceTests(TransactionTestCase):
                 User.objects.create_user(
                     username="second", email="DUP@example.com", password="pw"
                 )
+
+class DashboardCalendarTests(TestCase):
+    """Issue #12: dashboard calendar uses UTC and auto-jumps to the month of the first upcoming interview."""
+
+    def setUp(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from accounts.models import CandidateProfile
+        from jobs.models import Application, Booking, Job, Slot
+
+        self.emp = User.objects.create_user(
+            username="cal_emp", email="cal_emp@example.com",
+            password="pw", role="employer",
+        )
+        self.cand = User.objects.create_user(
+            username="cal_cand", email="cal_cand@example.com",
+            password="pw", role="candidate",
+        )
+        CandidateProfile.objects.create(user=self.cand, display_name="Cal Cand", skills=["Python"])
+
+        job = Job.objects.create(employer=self.emp, title="Cal Job", description="d", required_skills=[])
+        app = Application.objects.create(candidate=self.cand, job=job, status="interviewing")
+
+        # A booking ~1 year out — in a different month from "now", so the calendar must auto-jump.
+        start = (timezone.now() + timedelta(days=365)).replace(microsecond=0)
+        slot = Slot.objects.create(
+            employer=self.emp,
+            start_time=start,
+            end_time=start + timedelta(minutes=30),
+        )
+        Booking.objects.create(application=app, slot=slot)
+
+    def test_candidate_dashboard_uses_utc_today(self):
+        self.client.login(username="cal_cand", password="pw")
+        response = self.client.get(reverse("accounts:dashboard"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "getUTCFullYear")
+        self.assertContains(response, "getUTCMonth")
+        self.assertContains(response, "getUTCDate")
+
+    def test_candidate_dashboard_auto_jumps_to_upcoming_interview(self):
+        self.client.login(username="cal_cand", password="pw")
+        response = self.client.get(reverse("accounts:dashboard"))
+        self.assertContains(response, "upcoming")
+        self.assertContains(response, "iv.date >= todayIso")
+
+    def test_employer_dashboard_uses_utc_today(self):
+        self.client.login(username="cal_emp", password="pw")
+        response = self.client.get(reverse("accounts:dashboard"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "getUTCFullYear")
+
+    def test_employer_dashboard_auto_jumps_to_upcoming_interview(self):
+        self.client.login(username="cal_emp", password="pw")
+        response = self.client.get(reverse("accounts:dashboard"))
+        self.assertContains(response, "upcoming")
+        self.assertContains(response, "iv.date >= todayIso")
+
+    def test_candidate_dashboard_has_month_navigation(self):
+        self.client.login(username="cal_cand", password="pw")
+        response = self.client.get(reverse("accounts:dashboard"))
+        self.assertContains(response, 'id="cal-prev"')
+        self.assertContains(response, 'id="cal-next"')
+
+    def test_employer_dashboard_has_month_navigation(self):
+        self.client.login(username="cal_emp", password="pw")
+        response = self.client.get(reverse("accounts:dashboard"))
+        self.assertContains(response, 'id="cal-prev"')
+        self.assertContains(response, 'id="cal-next"')

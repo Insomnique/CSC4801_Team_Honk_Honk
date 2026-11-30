@@ -61,7 +61,7 @@ Every functional requirement is tested. Non-functional requirements cite code or
 | Requirement | Implementation | Test(s) |
 |---|---|---|
 | **FP-ARCH-1** Full-stack boundary | Django + Postgres + browser UI + Dockerfile | Verified by `docker build` + `docker run` + `docker exec team-honk python manage.py test accounts jobs` |
-| **FP-AUTH-1** Accounts + 2 roles | `accounts/models.py::User`, `accounts/forms.py::RegisterForm`, `accounts/views.py::register`, `login`, `logout` | `RegisterTests.test_register_candidate`, `test_register_employer`, `test_duplicate_username_rejected`, `test_duplicate_email_rejected`; `LoginLogoutTests.test_login_success_redirects`, `test_login_wrong_password_fails`, `test_logout_requires_post`, `test_logout_post_works` |
+| **FP-AUTH-1** Accounts + 2 roles | `accounts/models.py::User` (DB constraint `uniq_user_email_ci`, case-insensitive email), `accounts/forms.py::RegisterForm`, `accounts/views.py::register`, `login`, `logout` | `RegisterTests.test_register_candidate`, `test_register_employer`, `test_duplicate_username_rejected`, `test_duplicate_email_rejected`; `EmailUniquenessRaceTests.test_duplicate_email_at_db_level_raises_integrity_error`, `test_case_insensitive_duplicate_raises`; `LoginLogoutTests.test_login_success_redirects`, `test_login_wrong_password_fails`, `test_logout_requires_post`, `test_logout_post_works` |
 | **FP-AUTH-2** Credential storage | Django `AbstractUser` (PBKDF2 hashing) | `PasswordStorageTests.test_password_is_hashed`, `test_password_hash_never_rendered` |
 | **FP-AUTH-3** Server-side authz | `@login_required` + role checks in every view; 403/404 enforced | `AuthRequiredTests.test_dashboard_requires_login`, `test_candidate_sees_candidate_dashboard`, `test_employer_sees_employer_dashboard`; plus the 403/404 branches tested across `JobCrudTests`, `ApplicationTests`, `ApplicantManagementTests`, `SlotTests`, `BookingEligibilityTests` |
 | **FP-CAN-1** Candidate profile + resume | `accounts/models.py::CandidateProfile`, `accounts/forms.py::CandidateProfileForm`, `accounts/views.py::candidate_profile` | `ProfileTests.test_candidate_can_edit_own_profile`, `test_resume_saved_viewed_and_replaced`, `test_candidate_profile_403_for_employer`; `SecurityTests.test_candidate_sees_own_profile_not_others` |
@@ -83,7 +83,7 @@ Every functional requirement is tested. Non-functional requirements cite code or
 | **FP-DOC-1** Installation | `INSTALL.md` | Manual: clean checkout → `docker build`, `docker run`, `migrate`, `seed`, `test` exactly as in `INSTALL.md` |
 | **FP-DOC-2** Repository README | This file | — |
 | **FP-DOC-3** Deterministic demo data | `jobs/management/commands/seed.py` | `SeedCommandTests.test_seed_covers_required_data`, `test_seed_is_repeatable`; manual: `python manage.py seed` |
-| **FP-TEST-1** Automated verification | `accounts/tests.py`, `jobs/tests.py` | The 107 tests above; `docker exec team-honk python manage.py test accounts jobs` exits nonzero on failure |
+| **FP-TEST-1** Automated verification | `accounts/tests.py`, `jobs/tests.py` | The 109 tests above; `docker exec team-honk python manage.py test accounts jobs` exits nonzero on failure |
 | **FP-SUB-1** Submission protocol | `Dockerfile`, `docker-entrypoint.sh`, `INSTALL.md` | Permanent commit URL submitted via the course site; clean-checkout build verified per `INSTALL.md` |
 
 ## Known limitations

@@ -89,7 +89,7 @@ Application     ─1:1─ Booking ─1:1─ Slot
 | GET/POST | `/jobs/slots/new/` | employer | Create 30-minute future slot; rejects overlaps |
 | GET/POST | `/jobs/slots/<id>/delete/` | employer (owner) | Delete; 409 if booked |
 | GET | `/jobs/applications/<id>/slots/` | candidate (owner) | Bookable slots for own interviewing application |
-| POST | `/jobs/slots/<id>/book/` | candidate | Book slot (atomic; 409 "Slot already booked") |
+| POST | `/jobs/slots/<id>/book/` | candidate | Book slot (row-locked transaction; 409 "Slot already booked") |
 
 ## 5. Matching contract
 
@@ -125,22 +125,18 @@ Both the candidate dashboard (`candidate_dashboard`) and the employer applicant 
 
 The race condition: two candidates concurrently attempt to book the same slot. The requirement is that exactly one succeeds and the other fails with 409 and message "Slot already booked", with exactly one booking row in the database.
 
-**Mechanism**: `Booking.slot` is a `OneToOneField`, which translates to a `UNIQUE` constraint on `slot_id` at the database level. When two `INSERT` statements race, PostgreSQL serializes them and the second fails with a unique violation. This is database-level atomicity — not an in-process check.
+**Mechanism**: two layers.
+1. **Row locks.** `book_slot` runs inside `transaction.atomic()` and loads the slot, then the application, with `select_for_update()`. Any other request for the same slot or application waits until the first one commits, then sees the latest data. `slot_delete` locks the slot the same way, so a booking and a delete of the same slot also take turns.
+2. **Database constraints.** `Booking.slot` and `Booking.application` are `OneToOneField`s, i.e. `UNIQUE` constraints in PostgreSQL, so a second booking for the same slot or application can never be stored. If one is ever attempted, the `IntegrityError` is caught and returns 409 "Slot already booked".
 
-**View logic** (`jobs/views.py::book_slot`):
-1. Validate the 5 eligibility rules (ownership, employer match, status, future, no existing booking) — return the appropriate 4xx on any violation.
-2. Wrap the insert in `transaction.atomic()` and catch `IntegrityError`:
-   ```python
-   try:
-       with transaction.atomic():
-           Booking.objects.create(application=app, slot=slot)
-   except IntegrityError:
-       return HttpResponse("Slot already booked", status=409)
-   ```
+**View logic** (`jobs/views.py::book_slot`), all inside one transaction:
+1. Lock the slot, then the application. If either no longer exists (for example, the slot was deleted by a concurrent request), return 404.
+2. Check the five eligibility rules under the lock: candidate owns the application (403), slot belongs to the application's employer (403), status is Interviewing (409), slot is in the future (409) and not already booked (409 "Slot already booked"), application has no booking yet (409 "Application already has a booking.").
+3. Create the booking.
 
-**Why the inner `transaction.atomic()`**: it creates a savepoint so a failed insert doesn't poison the outer transaction (needed because Django's `TestCase` wraps each test in a transaction; without the savepoint the follow-up query would fail with `TransactionManagementError`). In production it also allows the request to keep working after the conflict.
+Locks are always taken in the same order (slot, then application), so two bookings cannot deadlock each other.
 
-**Tested**: `AtomicityTests.test_concurrent_double_booking_one_wins` — inserts `Booking` for app1, then attempts for app2 on the same slot; asserts the second raises `IntegrityError` and that exactly one booking exists. `BookingEligibilityTests.test_slot_already_booked_by_other_409` — end-to-end view test asserting 409 and "Slot already booked" in the response body.
+**Tested**: `AtomicityTests.test_concurrent_double_booking_one_wins` (the UNIQUE constraint rejects a second booking for the same slot); `BookingEligibilityTests.test_slot_already_booked_by_other_409` (409 "Slot already booked" end to end); `DeleteRaceTests.test_booking_racing_a_slot_delete_returns_404` and `test_same_application_booking_two_slots_at_once_reports_application_conflict` (two concurrent requests, synchronized with a barrier).
 
 ## 7. Security controls
 

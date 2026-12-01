@@ -9,6 +9,7 @@ from accounts.models import CandidateProfile
 from .forms import JobForm, SlotForm
 from .matching import candidate_job_sort_key, employer_applicant_sort_key, match_score
 from .models import Application, Booking, Job, Slot
+from django.db import IntegrityError, OperationalError, transaction
 
 def _employer_or_403(request):
     if request.user.role != "employer":
@@ -209,12 +210,34 @@ def slot_create(request):
     if request.method == "POST":
         form = SlotForm(request.POST, employer=request.user)
         if form.is_valid():
-            slot = form.save(commit=False)
-            slot.employer = request.user
-            slot.save()
-            if is_ajax:
-                return JsonResponse({"ok": True})
-            return redirect("jobs:slot_list")
+            try:
+                with transaction.atomic():
+                    slot = form.save(commit=False)
+                    slot.employer = request.user
+                    slot.save()
+            except IntegrityError:
+                # Exclusion constraint fired: a concurrent request created an
+                # overlapping slot after this form's clean_start_time check.
+                # (Issue #16)
+                msg = "This time overlaps with a slot you already created."
+                if is_ajax:
+                    return JsonResponse({"ok": False, "errors": [msg]}, status=400)
+                form.add_error("start_time", msg)
+            except OperationalError as e:
+                # Two concurrent inserts of overlapping ranges can deadlock
+                # while Postgres checks the exclusion constraint. Treat that
+                # as the same "overlaps" outcome; re-raise anything else.
+                if "deadlock detected" in str(e).lower():
+                    msg = "This time overlaps with a slot you already created."
+                    if is_ajax:
+                        return JsonResponse({"ok": False, "errors": [msg]}, status=400)
+                    form.add_error("start_time", msg)
+                else:
+                    raise
+            else:
+                if is_ajax:
+                    return JsonResponse({"ok": True})
+                return redirect("jobs:slot_list")
         if is_ajax:
             errors = [str(e) for errs in form.errors.values() for e in errs]
             return JsonResponse({"ok": False, "errors": errors}, status=400)

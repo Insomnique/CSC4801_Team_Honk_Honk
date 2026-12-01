@@ -2,6 +2,9 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 from datetime import timedelta
+from django.contrib.postgres.constraints import ExclusionConstraint
+from django.contrib.postgres.fields.ranges import RangeOperators
+from django.db.models import F, Func
 
 
 class Job(models.Model):
@@ -58,7 +61,11 @@ class Application(models.Model):
     def __str__(self):
         return f"{self.candidate.username} -> {self.job.title} ({self.status})"
     
-
+class TsRange(Func):
+    """Expression wrapper for tstzrange(start_time, end_time), used by Slot's
+    exclusion constraint. Django removed the built-in TsRange expression in 5.x."""
+    function = "tstzrange"
+    arity = 2
 
 class Slot(models.Model):
     employer = models.ForeignKey(
@@ -81,6 +88,16 @@ class Slot(models.Model):
             models.CheckConstraint(
                 condition=models.Q(end_time__gt=models.F("start_time")),
                 name="slot_end_after_start",
+            ),
+            # FP-SCHED-1 / issue #16: no two slots for the same employer may
+            # overlap. Enforced by the database so the check-then-insert race
+            # in SlotForm cannot create overlapping slots. Requires btree_gist.
+            ExclusionConstraint(
+                name="slot_no_overlap_per_employer",
+                expressions=[
+                    ("employer", RangeOperators.EQUAL),
+                    (TsRange(F("start_time"), F("end_time")), RangeOperators.OVERLAPS),
+                ],
             ),
         ]
 

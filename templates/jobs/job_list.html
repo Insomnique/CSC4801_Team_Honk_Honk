@@ -572,22 +572,33 @@
     const applMsg = document.getElementById("appl-msg");
     let applUrl = "";
 
+    // Generation counter: bumped on every open *and* every close, so an
+    // in-flight applicants fetch from a previous popup can detect it has
+    // been superseded and drop its response. (Issue #17)
+    let applGeneration = 0;
+
     async function loadApplicants(keepScroll) {
+        const myGen = applGeneration;
         const top = applBody.scrollTop;
         try {
             const res = await fetch(applUrl, {
                 headers: { "X-Requested-With": "XMLHttpRequest" },   // tells the view to send only the table
                 credentials: "same-origin",
             });
+            if (myGen !== applGeneration) return;   // superseded: drop response
             if (!res.ok) throw new Error("bad response");
-            applBody.innerHTML = await res.text();
+            const html = await res.text();
+            if (myGen !== applGeneration) return;   // superseded after body read
+            applBody.innerHTML = html;
             applBody.scrollTop = keepScroll ? top : 0;
         } catch (err) {
+            if (myGen !== applGeneration) return;   // superseded: don't show stale error
             applBody.innerHTML = '<p class="empty-note">Could not load applicants.</p>';
         }
     }
 
     function openApplModal(link) {
+        applGeneration++;              // new dialog identity
         applUrl = link.getAttribute("href");
         document.getElementById("appl-title").textContent = "Applicants for “" + link.dataset.title + "”";
         applMsg.textContent = "";
@@ -597,6 +608,7 @@
         loadApplicants(false);
     }
     function closeApplModal() {
+        applGeneration++;              // invalidate any in-flight fetch
         applModal.classList.remove("open");
         applModal.setAttribute("aria-hidden", "true");
     }

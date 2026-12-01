@@ -30,11 +30,14 @@ def register(request):
             try:
                 with transaction.atomic():
                     user = form.save()
-            except IntegrityError:
-                form.add_error(
-                    "email",
-                    "A user with that email already exists.",
-                )
+            except IntegrityError as exc:
+                msg = str(exc)
+                if "accounts_user_username_key" in msg or "username" in msg.lower():
+                    form.add_error("username", "That username is already taken.")
+                elif "uniq_user_email_ci" in msg or "email" in msg.lower():
+                    form.add_error("email", "An account with that email already exists.")
+                else:
+                    raise
             else:
                 login(request, user)
                 return redirect("accounts:dashboard")

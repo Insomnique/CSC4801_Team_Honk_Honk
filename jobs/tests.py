@@ -822,6 +822,16 @@ class SlotValidationTests(TestCase):
         self.client.login(username="vemp", password="pw")
         response = self.client.get(reverse("jobs:slot_create"))
         self.assertContains(response, "UTC")
+    
+    def test_start_time_near_datetime_max_rejected(self):
+        """Issue #18: start + 30 minutes must not overflow datetime.max."""
+        self.client.login(username="vemp", password="pw")
+        response = self.client.post(
+            reverse("jobs:slot_create"), {"start_time": "9999-12-31T23:30"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "too far in the future")
+        self.assertEqual(Slot.objects.filter(start_time__year=9999).count(), 0)
  
  
 class BookingVisibilityTests(TestCase):

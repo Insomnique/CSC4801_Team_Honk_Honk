@@ -17,6 +17,7 @@ from django.test import TestCase
 from django.urls import reverse
 from accounts.models import User
 from .models import Job, Application, Slot, Booking
+from django.db import IntegrityError, OperationalError, transaction
 
 def _slot_window(offset):
     """Start/end for a valid 30-minute slot, computed from one clock reading."""
@@ -1038,3 +1039,36 @@ class DeleteRaceTests(TransactionTestCase):
         # A deleted job must never end up with applications (FP-EMP-2).
         self.assertFalse(job.is_deleted and applications > 0, out)
         self.assertFalse(out["delete"] == 302 and out["other"] == 302, out)
+
+class SlotOverlapConstraintTests(TransactionTestCase):
+    """Issue #16: the DB exclusion constraint rejects overlapping slots per employer,
+    regardless of the check-then-insert race in SlotForm."""
+
+    def test_overlapping_slots_for_same_employer_rejected(self):
+        emp = User.objects.create_user(
+            username="ov_emp", email="ov_emp@e.com", password="pw", role="employer",
+        )
+        start = timezone.now() + timedelta(days=1)
+        Slot.objects.create(
+            employer=emp, start_time=start, end_time=start + timedelta(minutes=30),
+        )
+        with self.assertRaises((IntegrityError, OperationalError)):
+            with transaction.atomic():
+                Slot.objects.create(
+                    employer=emp,
+                    start_time=start + timedelta(minutes=15),
+                    end_time=start + timedelta(minutes=45),
+                )
+        self.assertEqual(Slot.objects.filter(employer=emp).count(), 1)
+
+    def test_overlapping_slots_for_different_employers_allowed(self):
+        e1 = User.objects.create_user(
+            username="ov_e1", email="ov_e1@e.com", password="pw", role="employer",
+        )
+        e2 = User.objects.create_user(
+            username="ov_e2", email="ov_e2@e.com", password="pw", role="employer",
+        )
+        start = timezone.now() + timedelta(days=1)
+        Slot.objects.create(employer=e1, start_time=start, end_time=start + timedelta(minutes=30))
+        Slot.objects.create(employer=e2, start_time=start, end_time=start + timedelta(minutes=30))
+        self.assertEqual(Slot.objects.count(), 2)

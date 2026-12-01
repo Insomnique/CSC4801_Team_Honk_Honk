@@ -4,22 +4,24 @@ This document describes the architecture, data model, authorization design, rout
 
 ## 1. Architecture
 
-Two roles, one Django project, one PostgreSQL database, one container each for app and DB.
+Two roles, one Django project, one PostgreSQL database, both running inside a single container.
 
 ```
 browser
   │
   ▼
-Django (web container)
-  ├── accounts app   — User, CandidateProfile, EmployerProfile
-  ├── jobs app       — Job, Application, Slot, Booking, matching
-  ├── templates      — server-rendered HTML
-  └── Django ORM  ───► PostgreSQL 16 (db container)
+team-honk container (from Dockerfile: python:3.12.8-slim + PostgreSQL)
+  ├── Django (runserver, 0.0.0.0:8000)
+  │   ├── accounts app   — User, CandidateProfile, EmployerProfile
+  │   ├── jobs app       — Job, Application, Slot, Booking, matching
+  │   ├── templates      — server-rendered HTML
+  │   └── Django ORM  ───► PostgreSQL 15 (localhost:5432, same container)
+  └── docker-entrypoint.sh starts PostgreSQL, then Django
 ```
 
 - **UI**: Django templates (`templates/`), auto-escaping enabled globally.
 - **Backend**: Django function views, decorators for auth, explicit role + ownership checks.
-- **Database**: PostgreSQL 16 via `psycopg[binary]` — all queries via the Django ORM (parameterized).
+- **Database**: PostgreSQL 15 via `psycopg[binary]` — all queries via the Django ORM (parameterized).
 - **Container**: a single image built from the `Dockerfile` (`python:3.12.8-slim` with PostgreSQL installed). `docker-entrypoint.sh` starts PostgreSQL on `localhost` inside the container, creates the database user and database on first start, then starts Django.
 
 ## 2. Data model

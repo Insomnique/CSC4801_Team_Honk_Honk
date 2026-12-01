@@ -53,9 +53,15 @@ class SlotForm(forms.ModelForm):
         start = self.cleaned_data["start_time"]
         if start <= timezone.now():
             raise forms.ValidationError("Slot must be in the future.")
-        
+
         if self.employer is not None:
-            end = start + timedelta(minutes=30)
+            # Guard against datetime overflow: a start_time near datetime.max
+            # (e.g. 9999-12-31T23:30) makes start + 30 minutes raise
+            # OverflowError (issue #18).
+            try:
+                end = start + timedelta(minutes=30)
+            except OverflowError:
+                raise forms.ValidationError("Slot start time is too far in the future.")
             overlaps = Slot.objects.filter(
                 employer=self.employer,
                 start_time__lt=end,

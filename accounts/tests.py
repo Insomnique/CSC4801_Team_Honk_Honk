@@ -295,3 +295,52 @@ class DashboardCalendarTests(TestCase):
         response = self.client.get(reverse("accounts:dashboard"))
         self.assertContains(response, 'id="cal-prev"')
         self.assertContains(response, 'id="cal-next"')
+
+from django.test import Client
+
+
+class AnonymousPostContractTests(TestCase):
+    """FP-AUTH-3 / issue #19: anonymous POSTs to protected routes.
+
+    A well-formed anonymous POST (valid CSRF token, no session) passes CSRF
+    and hits @login_required, which redirects to login per SPEC.md §3.
+    A malformed anonymous POST (no CSRF token) is rejected by the CSRF
+    middleware with 403 — correct CSRF behaviour, not a missing-auth
+    response. Reordering middleware to make the no-token case 302 would
+    weaken CSRF protection, which the issue explicitly asks to avoid.
+    """
+
+    POST_ROUTES = [
+        ("jobs:job_create", []),
+        ("jobs:job_edit", [999]),
+        ("jobs:job_delete", [999]),
+        ("jobs:slot_create", []),
+        ("jobs:slot_delete", [999]),
+        ("jobs:apply_to_job", [999]),
+        ("jobs:book_slot", [999]),
+        ("jobs:update_application_status", [999]),
+    ]
+
+    def _csrf_client(self):
+        """A test client that enforces CSRF, with a valid token in its jar."""
+        c = Client(enforce_csrf_checks=True)
+        c.get(reverse("accounts:login"))   # sets the csrftoken cookie
+        return c
+
+    def test_anonymous_post_with_csrf_redirects_to_login(self):
+        for name, args in self.POST_ROUTES:
+            with self.subTest(route=name):
+                c = self._csrf_client()
+                token = c.cookies["csrftoken"].value
+                response = c.post(reverse(name, args=args),
+                                  {"csrfmiddlewaretoken": token})
+                self.assertEqual(response.status_code, 302, name)
+                self.assertIn("/accounts/login/", response.url, name)
+                self.assertIn("next=", response.url, name)
+
+    def test_anonymous_post_without_csrf_returns_403(self):
+        for name, args in self.POST_ROUTES:
+            with self.subTest(route=name):
+                c = Client(enforce_csrf_checks=True)
+                response = c.post(reverse(name, args=args), {})
+                self.assertEqual(response.status_code, 403, name)

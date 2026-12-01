@@ -391,6 +391,8 @@
     // fetch from a previous dialog can detect that it has been superseded and
     // drop its response instead of overwriting the active dialog. (Issue #14)
     let bookDialogGeneration = 0;
+    let currentBookUrl = "";
+    let currentBookTitle = "";
 
     function closeBookModal() {
         bookDialogGeneration++;        // invalidate any in-flight fetch
@@ -400,6 +402,8 @@
 
     async function openBookModal(url, jobTitle) {
         const myGen = ++bookDialogGeneration;   // this dialog's identity
+        currentBookUrl = url;
+        currentBookTitle = jobTitle;
         document.getElementById("book-title").textContent = jobTitle;
         bookList.innerHTML = '<p class="empty-note">Loading…</p>';
         bookModal.classList.add("open");
@@ -461,7 +465,11 @@
             if (res.status === 409) {
                 const text = (await res.text()).trim();
                 openAlert(text || "This time overlaps with another interview you have booked.");
-                btn.disabled = false;
+                // Re-fetch the slots so the just-booked / conflicting one
+                // disappears from the still-open dialog (issue #26).
+                // openBookModal bumps bookDialogGeneration, so any in-flight
+                // fetch from a previous open is dropped (#14).
+                openBookModal(currentBookUrl, currentBookTitle);
             } else if (res.redirected) {
                 window.location.href = res.url;
             } else {

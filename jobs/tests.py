@@ -581,6 +581,16 @@ class BookingEligibilityTests(TestCase):
                 self.assertEqual(response.status_code, 404)
         self.assertFalse(Booking.objects.exists())
 
+    def test_unicode_digit_application_pk_returns_404(self):
+        # U+00B2 SUPERSCRIPT TWO: str.isdigit() is True but int() raises ValueError.
+        # Issue #15: the old isdigit() guard let this reach the ORM and 500'd.
+        self.client.login(username="bcand", password="pw")
+        response = self.client.post(
+            reverse("jobs:book_slot", args=[self.slot.pk]),
+            {"application_pk": "\u00b2"},
+        )
+        self.assertEqual(response.status_code, 404)
+
     def test_booking_using_other_candidates_application_403(self):
         self.client.login(username="bcand", password="pw")
         response = self.client.post(reverse("jobs:book_slot", args=[self.slot.pk]), {"application_pk": self.other_app.pk})

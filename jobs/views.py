@@ -269,8 +269,9 @@ def book_slot(request, slot_pk):
     if request.method != "POST":
         return HttpResponseForbidden("POST only.")
 
-    application_pk = request.POST.get("application_pk", "")
-    if not application_pk.isdigit():
+    try:
+        application_pk = int(request.POST.get("application_pk", ""))
+    except (TypeError, ValueError):
         raise Http404("Application not found.")
 
     try:

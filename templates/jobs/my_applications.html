@@ -387,12 +387,19 @@
     const bookModal = document.getElementById("book-modal");
     const bookList = document.getElementById("book-list");
 
+    // Generation counter: bumped on every open *and* every close, so an in-flight
+    // fetch from a previous dialog can detect that it has been superseded and
+    // drop its response instead of overwriting the active dialog. (Issue #14)
+    let bookDialogGeneration = 0;
+
     function closeBookModal() {
+        bookDialogGeneration++;        // invalidate any in-flight fetch
         bookModal.classList.remove("open");
         bookModal.setAttribute("aria-hidden", "true");
     }
 
     async function openBookModal(url, jobTitle) {
+        const myGen = ++bookDialogGeneration;   // this dialog's identity
         document.getElementById("book-title").textContent = jobTitle;
         bookList.innerHTML = '<p class="empty-note">Loading…</p>';
         bookModal.classList.add("open");
@@ -400,7 +407,9 @@
 
         try {
             const res = await fetch(url, { credentials: "same-origin" });
+            if (myGen !== bookDialogGeneration) return;   // superseded: drop response
             const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+            if (myGen !== bookDialogGeneration) return;   // superseded again (parse is sync but check anyway)
             const items = doc.querySelectorAll(".app-main li");
 
             bookList.innerHTML = "";
@@ -434,6 +443,7 @@
                 bookList.appendChild(row);
             });
         } catch (err) {
+            if (myGen !== bookDialogGeneration) return;   // superseded: don't show stale error
             bookList.innerHTML = '<p class="empty-note">Could not load time slots.</p>';
         }
     }

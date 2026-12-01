@@ -62,6 +62,8 @@ Application     ─1:1─ Booking ─1:1─ Slot
   - unauthenticated → 302 redirect to `/accounts/login/`
   - authenticated but wrong role or wrong owner → 403
   - missing object the caller would otherwise be allowed to see → 404
+  - unauthenticated request: 302 redirect to `/accounts/login/?next=…` from `@login_required`; a request rejected by
+  `CsrfViewMiddleware` before the view runs returns 403. Both branches pinned by `AnonymousPostContractTests` (issue #19).
 
 ## 4. Routes
 
@@ -86,10 +88,10 @@ Application     ─1:1─ Booking ─1:1─ Slot
 | GET | `/jobs/<id>/applicants/` | employer (owner) | Applicant list sorted by score, with interview booking; AJAX request returns the table only |
 | POST | `/jobs/applications/<id>/status/` | employer (owner) | Update status to one of 4 values |
 | GET | `/jobs/slots/` | employer | Own availability slots |
-| GET/POST | `/jobs/slots/new/` | employer | Create 30-minute future slot; rejects overlaps |
+| POST | `/jobs/slots/new/` | employer | Create 30-minute future slot; rejects overlaps (form check and DB exclusion constraint `slot_no_overlap_per_employer`) |
 | GET/POST | `/jobs/slots/<id>/delete/` | employer (owner) | Delete; 409 if booked |
 | GET | `/jobs/applications/<id>/slots/` | candidate (owner) | Bookable slots for own interviewing application |
-| POST | `/jobs/slots/<id>/book/` | candidate | Book slot (row-locked transaction; 409 "Slot already booked") |
+| POST | `/jobs/slots/<id>/book/` | candidate | Book slot (row-locked transaction; 409 "Slot already booked"; non-integer `application_pk` → 404) |
 
 ## 5. Matching contract
 

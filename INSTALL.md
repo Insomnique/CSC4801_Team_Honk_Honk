@@ -72,7 +72,7 @@ You should see the home page (the root URL redirects to `/accounts/home/`). Clic
 docker exec team-honk python manage.py test accounts jobs -v 2
 ```
 
-Expected: **111 tests, OK.** The command exits nonzero on failure. Tests create a separate `test_honk` database and destroy it afterward — your real data is untouched. Takes ~2 minutes (Django 5.2's PBKDF2 iteration count).
+Expected: **127 tests, OK.** The command exits nonzero on failure. Tests create a separate `test_honk` database and destroy it afterward — your real data is untouched. Takes ~2 minutes (Django 5.2's PBKDF2 iteration count).
 
 ## Stop and start again
 

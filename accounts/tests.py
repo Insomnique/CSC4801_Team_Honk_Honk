@@ -4,6 +4,8 @@ from django.db import IntegrityError, transaction
 from django.test import TransactionTestCase
 from .models import User
 
+import re
+
 
 class RegisterTests(TestCase):
     def test_register_candidate(self):
@@ -344,3 +346,70 @@ class AnonymousPostContractTests(TestCase):
                 c = Client(enforce_csrf_checks=True)
                 response = c.post(reverse(name, args=args), {})
                 self.assertEqual(response.status_code, 403, name)
+
+class PageScrollRegressionTests(TestCase):
+    """Issue #31: page-level `overflow-y: hidden` blocked window scrolling in
+    short viewports (1280x450), hiding the calendar controls and day grid.
+
+    Card-level overflow rules (.dash-card, .mini-scroll, ...) are intentional
+    and allowed; only rules on the page root/wrappers are checked.
+    """
+
+    PAGE_LEVEL_SELECTORS = {"html", "body", ":root", "main", ".dash-wrap"}
+    CLIP = r"overflow(?:-y)?\s*:\s*(?:hidden|clip)\b"
+
+    PAGES = [
+        ("candidate", "accounts:dashboard"),        # accounts - candidate dashboard
+        ("employer",  "accounts:dashboard"),        # accounts - employer dashboard
+        ("candidate", "jobs:candidate_dashboard"),  # jobs - candidate dashboard
+        ("employer",  "jobs:job_list"),             # jobs - job list (employer only)
+        ("candidate", "jobs:my_applications"),      # jobs - my applications
+        ("employer",  "jobs:slot_list"),            # jobs - slot list (employer only)
+    ]
+
+    @classmethod
+    def page_level_clipping(cls, html):
+        """Return descriptions of any page-level rule that clips vertical overflow."""
+        problems = []
+        for style in re.findall(r"<style[^>]*>(.*?)</style>", html, re.S | re.I):
+            for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", style):
+                names = {s.strip().lower() for s in selector.split(",")}
+                if names & cls.PAGE_LEVEL_SELECTORS and re.search(cls.CLIP, body, re.I):
+                    problems.append(f"{selector.strip()} {{ {body.strip()} }}")
+        for tag in re.findall(r"<(?:html|body)\b[^>]*>", html, re.I):
+            if re.search(r'style="[^"]*' + cls.CLIP, tag, re.I):
+                problems.append(tag)
+        return problems
+
+    def setUp(self):
+        self.users = {
+            "candidate": User.objects.create_user(
+                username="scroll_cand", email="scroll_cand@example.com",
+                password="pw", role="candidate"),
+            "employer": User.objects.create_user(
+                username="scroll_emp", email="scroll_emp@example.com",
+                password="pw", role="employer"),
+        }
+
+    def test_checker_detects_the_original_bug(self):
+        """Guard the guard: the helper must flag the pre-fix markup."""
+        self.assertTrue(self.page_level_clipping(
+            "<style>html, body { overflow-y: hidden; }</style>"))
+        self.assertTrue(self.page_level_clipping(
+            '<html><body style="overflow-y: hidden">'))
+
+    def test_checker_allows_card_level_overflow(self):
+        ok = "<style>.dash-card { overflow-y: auto; } .mini-scroll { overflow-y: auto; }</style>"
+        self.assertEqual(self.page_level_clipping(ok), [])
+
+    def test_pages_do_not_block_page_scrolling(self):
+        for role, url_name in self.PAGES:
+            with self.subTest(role=role, page=url_name):
+                self.client.login(username=self.users[role].username, password="pw")
+                response = self.client.get(reverse(url_name))
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(
+                    self.page_level_clipping(response.content.decode()), [],
+                    f"{url_name} ({role}) clips page scrolling",
+                )
+                self.client.logout()

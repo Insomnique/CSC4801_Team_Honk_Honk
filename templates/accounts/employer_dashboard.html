@@ -518,10 +518,16 @@
 const nowUtc = new Date();
 const todayIso = `${nowUtc.getUTCFullYear()}-${String(nowUtc.getUTCMonth()+1).padStart(2,"0")}-${String(nowUtc.getUTCDate()).padStart(2,"0")}`;
 
-// Initial month: the month of the first upcoming interview, else today's UTC month.
+// Initial month: the month of the first interview that has not yet ended,
+// else today's UTC month. Comparing only iv.date would treat a same-day
+// interview whose end time has already passed as "upcoming" (issue #33).
+const nowMs = nowUtc.getTime();
 const upcoming = interviews
-    .filter(iv => iv.date >= todayIso)
-    .sort((a, b) => a.date.localeCompare(b.date));
+    .filter(iv => {
+        const endIso = iv.date + "T" + iv.time.split("-")[1] + ":00Z";
+        return new Date(endIso).getTime() > nowMs;
+    })
+    .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
 let initialYear, initialMonth;
 if (upcoming.length) {
     const d = new Date(upcoming[0].date + "T00:00:00Z");

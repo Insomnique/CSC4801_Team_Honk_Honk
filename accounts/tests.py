@@ -272,7 +272,7 @@ class DashboardCalendarTests(TestCase):
         self.client.login(username="cal_cand", password="pw")
         response = self.client.get(reverse("accounts:dashboard"))
         self.assertContains(response, "upcoming")
-        self.assertContains(response, "iv.date >= todayIso")
+        self.assertContains(response, "iv.time.split")
 
     def test_employer_dashboard_uses_utc_today(self):
         self.client.login(username="cal_emp", password="pw")
@@ -284,7 +284,7 @@ class DashboardCalendarTests(TestCase):
         self.client.login(username="cal_emp", password="pw")
         response = self.client.get(reverse("accounts:dashboard"))
         self.assertContains(response, "upcoming")
-        self.assertContains(response, "iv.date >= todayIso")
+        self.assertContains(response, "iv.time.split")
 
     def test_candidate_dashboard_has_month_navigation(self):
         self.client.login(username="cal_cand", password="pw")
@@ -297,6 +297,20 @@ class DashboardCalendarTests(TestCase):
         response = self.client.get(reverse("accounts:dashboard"))
         self.assertContains(response, 'id="cal-prev"')
         self.assertContains(response, 'id="cal-next"')
+
+    def test_candidate_calendar_filters_on_end_time(self):
+        """Issue #33: same-day ended interviews must not count as upcoming."""
+        self.client.login(username="cal_cand", password="pw")
+        response = self.client.get(reverse("accounts:dashboard"))
+        self.assertContains(response, "iv.time.split")
+        self.assertContains(response, "getTime() > nowMs")
+
+    def test_employer_calendar_filters_on_end_time(self):
+        """Issue #33: same-day ended interviews must not count as upcoming."""
+        self.client.login(username="cal_emp", password="pw")
+        response = self.client.get(reverse("accounts:dashboard"))
+        self.assertContains(response, "iv.time.split")
+        self.assertContains(response, "getTime() > nowMs")
 
 from django.test import Client
 

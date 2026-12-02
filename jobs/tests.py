@@ -832,6 +832,30 @@ class SlotValidationTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "too far in the future")
         self.assertEqual(Slot.objects.filter(start_time__year=9999).count(), 0)
+
+    def test_slot_start_passing_during_save_is_rejected(self):
+        """Issue #30: if the start time passes during the write, the view must
+        roll back rather than persist an elapsed slot."""
+        from unittest import mock
+
+        self.client.login(username="vemp", password="pw")
+        t0 = timezone.now().replace(microsecond=0)
+        start = (t0 + timedelta(minutes=5)).replace(second=0)
+        start_str = start.strftime("%Y-%m-%dT%H:%M")
+
+        # Stub the form-level "must be in the future" check so the view is reached.
+        # Then make timezone.now() return a time past the start, so the view's
+        # post-save re-check fires.
+        with mock.patch("jobs.forms.SlotForm.clean_start_time", return_value=start):
+            with mock.patch("django.utils.timezone.now",
+                            return_value=t0 + timedelta(minutes=10)):
+                response = self.client.post(
+                    reverse("jobs:slot_create"), {"start_time": start_str},
+                )
+
+        self.assertEqual(Slot.objects.filter(start_time=start).count(), 0)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "has passed")
  
  
 class BookingVisibilityTests(TestCase):

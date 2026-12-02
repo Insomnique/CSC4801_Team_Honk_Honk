@@ -11,6 +11,10 @@ from .matching import candidate_job_sort_key, employer_applicant_sort_key, match
 from .models import Application, Booking, Job, Slot
 from django.db import IntegrityError, OperationalError, transaction
 
+class SlotStartTimeElapsed(Exception):
+    """Raised when a slot's start time passes while its INSERT is waiting."""
+    pass
+
 def _employer_or_403(request):
     if request.user.role != "employer":
         return HttpResponseForbidden("Only employers can manage jobs.")
@@ -220,6 +224,16 @@ def slot_create(request):
                     slot = form.save(commit=False)
                     slot.employer = request.user
                     slot.save()
+                    # A lock wait during save() can let the start time pass
+                    # before the INSERT completes; re-check and roll back
+                    # rather than persist an elapsed slot (issue #30).
+                    if slot.start_time <= timezone.now():
+                        raise SlotStartTimeElapsed()
+            except SlotStartTimeElapsed:
+                msg = "Slot start time has passed during the request. Choose a later time."
+                if is_ajax:
+                    return JsonResponse({"ok": False, "errors": [msg]}, status=400)
+                form.add_error("start_time", msg)
             except IntegrityError:
                 # Exclusion constraint fired: a concurrent request created an
                 # overlapping slot after this form's clean_start_time check.

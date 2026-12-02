@@ -53,22 +53,27 @@ def job_edit(request, pk):
     denied = _employer_or_403(request)
     if denied:
         return denied
-    job = get_object_or_404(Job, pk=pk, is_deleted=False)
-    if job.employer_id != request.user.id:
-        return HttpResponseForbidden("Not your job.")
     is_ajax = request.headers.get("x-requested-with") == "XMLHttpRequest"
-    if request.method == "POST":
-        form = JobForm(request.POST, instance=job)
-        if form.is_valid():
-            form.save()
+    with transaction.atomic():
+        # Lock the job row so a concurrent delete either commits before this
+        # read (-> 404, job is gone) or waits until this edit commits. Without
+        # the lock, the edit reads is_deleted=False, then full-instance-saves
+        # that stale flag over the committed delete (issue #29).
+        job = get_object_or_404(Job.objects.select_for_update(), pk=pk, is_deleted=False)
+        if job.employer_id != request.user.id:
+            return HttpResponseForbidden("Not your job.")
+        if request.method == "POST":
+            form = JobForm(request.POST, instance=job)
+            if form.is_valid():
+                form.save()
+                if is_ajax:
+                    return JsonResponse({"ok": True})
+                return redirect("jobs:job_list")
             if is_ajax:
-                return JsonResponse({"ok": True})
-            return redirect("jobs:job_list")
-        if is_ajax:
-            errors = [str(e) for errs in form.errors.values() for e in errs]
-            return JsonResponse({"ok": False, "errors": errors}, status=400)
-    else:
-        form = JobForm(instance=job)
+                errors = [str(e) for errs in form.errors.values() for e in errs]
+                return JsonResponse({"ok": False, "errors": errors}, status=400)
+        else:
+            form = JobForm(instance=job)
     return render(request, "jobs/job_form.html", {"form": form, "mode": "Edit"})
 
 

@@ -833,6 +833,18 @@ class SlotValidationTests(TestCase):
         self.assertContains(response, "too far in the future")
         self.assertEqual(Slot.objects.filter(start_time__year=9999).count(), 0)
 
+    def test_start_time_with_seconds_rejected(self):
+        """Issue #32: the UI is minute-granularity; reject a start_time with
+        non-zero seconds so stored and displayed boundaries always agree."""
+        self.client.login(username="vemp", password="pw")
+        response = self.client.post(
+            reverse("jobs:slot_create"),
+            {"start_time": "2027-06-03T02:00:45"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "whole minute")
+        self.assertEqual(Slot.objects.count(), 0)
+
     def test_slot_start_passing_during_save_is_rejected(self):
         """Issue #30: if the start time passes during the write, the view must
         roll back rather than persist an elapsed slot."""

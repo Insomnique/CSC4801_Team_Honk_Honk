@@ -51,6 +51,11 @@ class SlotForm(forms.ModelForm):
 
     def clean_start_time(self):
         start = self.cleaned_data["start_time"]
+        # The UI's datetime-local input is minute-granularity; reject a
+        # start_time with seconds so the stored and displayed boundaries
+        # always agree (issue #32).
+        if start.second != 0 or start.microsecond != 0:
+            raise forms.ValidationError("Slot start time must be a whole minute.")
         if start <= timezone.now():
             raise forms.ValidationError("Slot must be in the future.")
 

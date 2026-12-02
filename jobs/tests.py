@@ -1050,6 +1050,23 @@ class DeleteRaceTests(TransactionTestCase):
         self.assertFalse(job.is_deleted and applications > 0, out)
         self.assertFalse(out["delete"] == 302 and out["other"] == 302, out)
 
+    def test_job_edit_racing_a_delete_cannot_resurrect(self):
+        # Issue #29: a queued edit that read is_deleted=False must not write
+        # that stale flag over a committed delete.
+        emp = User.objects.create_user(username="e_emp", email="e_emp@e.com", password="pw", role="employer")
+        job = Job.objects.create(employer=emp, title="RaceDel", description="d", required_skills=[])
+        out = self._race(
+            Job, "has_dependents",
+            delete=lambda: self._client(emp).post(reverse("jobs:job_delete", args=[job.pk])).status_code,
+            other=lambda: self._client(emp).post(
+                reverse("jobs:job_edit", args=[job.pk]),
+                {"title": "RaceDelEdited", "description": "d", "required_skills": ""},
+            ).status_code,
+        )
+        job.refresh_from_db()
+        self.assertTrue(job.is_deleted, out)
+        self.assertNotEqual(job.title, "RaceDelEdited", out)
+
 class SlotOverlapConstraintTests(TransactionTestCase):
     """Issue #16: the DB exclusion constraint rejects overlapping slots per employer,
     regardless of the check-then-insert race in SlotForm."""

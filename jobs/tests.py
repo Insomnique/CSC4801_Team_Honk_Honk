@@ -411,6 +411,32 @@ class ApplicationTests(TestCase):
         self.assertEqual(response.status_code, 409)
         self.job.refresh_from_db()
         self.assertFalse(self.job.is_deleted)
+    
+    def test_delete_job_with_slots_but_no_applications_succeeds(self):
+        """Issue #58: slots are employer-scoped; an unbooked slot must not
+        block deleting a job with no applications."""
+        start = (timezone.now() + timedelta(days=3)).replace(second=0, microsecond=0)
+        Slot.objects.create(employer=self.emp, start_time=start,
+                            end_time=start + timedelta(minutes=30))
+        self.client.login(username="aemp", password="pw")
+        response = self.client.post(reverse("jobs:job_delete", args=[self.job.pk]))
+        self.assertEqual(response.status_code, 302)
+        self.job.refresh_from_db()
+        self.assertTrue(self.job.is_deleted)
+
+    def test_delete_409_message_does_not_mention_slots(self):
+        Application.objects.create(candidate=self.cand, job=self.job)
+        self.client.login(username="aemp", password="pw")
+        response = self.client.post(reverse("jobs:job_delete", args=[self.job.pk]))
+        self.assertEqual(response.status_code, 409)
+        body = response.content.decode()
+        self.assertIn("applications", body)
+        self.assertNotIn("or slots", body)
+
+    def test_delete_ui_message_does_not_mention_slots(self):
+        self.client.login(username="aemp", password="pw")
+        html = self.client.get(reverse("jobs:job_list")).content.decode()
+        self.assertNotIn("or slots", html)
 
     def test_dashboard_template_branches_on_404(self):
         """Issue #10: dashboard apply JS must distinguish 404 from 409."""

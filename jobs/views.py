@@ -92,7 +92,7 @@ def job_delete(request, pk):
         if job.employer_id != request.user.id:
             return HttpResponseForbidden("Not your job.")
         if job.has_dependents():
-            return HttpResponse("Cannot delete: job has applications or slots.", status=409)
+            return HttpResponse("Cannot delete: job has applications.", status=409)
         if request.method == "POST":
             job.is_deleted = True
             job.save()

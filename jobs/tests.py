@@ -181,6 +181,15 @@ class JobCrudTests(TestCase):
         self.assertContains(response, "MyOnlyJob")
         self.assertNotContains(response, "NotMineJob")
 
+    def test_job_form_submit_guards_against_stale_response(self):
+        """Issue #55: the job form submit handler must drop a superseded response, so a late edit
+        400 can't pop an error over a different, valid new-job draft. Guard mirrors applGeneration (#17)."""
+        self.client.login(username="emp1", password="pw")
+        js = self.client.get(reverse("jobs:job_list")).content.decode()
+        self.assertIn("jobFormGeneration", js)                          # generation counter exists
+        self.assertIn("const myGen = jobFormGeneration;", js)           # captured at submit time
+        self.assertIn("if (myGen !== jobFormGeneration) return;", js)   # late responses are dropped        
+
     def test_edit_own_job(self):
         job = Job.objects.create(employer=self.emp, title="Old", description="x")
         self.client.login(username="emp1", password="pw")

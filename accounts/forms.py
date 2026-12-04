@@ -50,6 +50,8 @@ class CandidateProfileForm(forms.ModelForm):
         skills = self.instance.skills if self.instance else []
         if isinstance(skills, list):
             self.initial["skills"] = ", ".join(skills)
+        # Issue #62: see JobForm — UTF-16 maxlength truncation.
+        self.fields["display_name"].widget.attrs.pop("maxlength", None)
 
     def clean_skills(self):
         raw = self.cleaned_data.get("skills") or ""
@@ -68,3 +70,8 @@ class EmployerProfileForm(forms.ModelForm):
         model = EmployerProfile
         fields = ("company_name", "description")
         widgets = {"description": forms.Textarea(attrs={"rows": 10})}
+    
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Issue #62: see JobForm — UTF-16 maxlength truncation.
+        self.fields["company_name"].widget.attrs.pop("maxlength", None)

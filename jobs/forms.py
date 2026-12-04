@@ -51,6 +51,17 @@ class SlotForm(forms.ModelForm):
 
     def clean_start_time(self):
         start = self.cleaned_data["start_time"]
+        # "Start time (UTC)" accepts UTC only (input_formats is the naive
+        # "%Y-%m-%dT%H:%M"), but DateTimeField ISO-parses an explicit offset
+        # before input_formats. Reject a non-UTC offset before it reaches the
+        # overflow guard, the overlap query or the database (issue #52): +16:00
+        # 500s in Postgres, a large negative offset near the max date stores a
+        # year-10000 slot that breaks the slot list, booking, delete and seed,
+        # and +01:75 is silently read as +02:15.
+        if start.utcoffset() != timedelta(0):
+            raise forms.ValidationError(
+                "Enter the start time in UTC, without a timezone offset."
+            )
         # The UI's datetime-local input is minute-granularity; reject a
         # start_time with seconds so the stored and displayed boundaries
         # always agree (issue #32).

@@ -510,6 +510,25 @@ class SlotTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(Slot.objects.count(), 0)
 
+    def test_slotform_rejects_utc_offset_inputs(self):
+        """Issue #52: the UTC-only start field must reject offset-carrying inputs with a
+        validation error — not a 500 (DataError in the overlap query) and not a stored slot
+        (a large negative offset near the max date would persist an unloadable year-10000 row)."""
+        from jobs.forms import SlotForm
+        before = Slot.objects.count()
+        for bad in ("2031-09-02T11:00+16:00", "9999-12-31T23:00-15:00", "2031-08-16T11:00+01:75"):
+            with self.subTest(start_time=bad):
+                form = SlotForm({"start_time": bad}, employer=self.emp)
+                self.assertFalse(form.is_valid())      # rejected cleanly, no DataError
+                self.assertIn("start_time", form.errors)
+        self.assertEqual(Slot.objects.count(), before)  # nothing persisted
+ 
+    def test_slotform_accepts_plain_utc(self):
+        from jobs.forms import SlotForm
+        form = SlotForm({"start_time": self._future_dt(60)}, employer=self.emp)
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data["start_time"].utcoffset(), timedelta(0))
+
     def test_delete_own_slot(self):
         slot = Slot.objects.create(
             employer=self.emp,

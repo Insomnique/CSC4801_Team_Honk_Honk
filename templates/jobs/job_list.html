@@ -459,6 +459,10 @@
     const jobSubmitBtn = jobCreateModal.querySelector(".post-btn");
     const createUrl = jobForm.getAttribute("action");
     let jobMode = "create";
+    // Bumped whenever the job form's identity changes (opened for create/edit, or closed), so a
+    // late fetch response can detect it has been superseded and drop it, instead of showing an
+    // edit's error over a different, valid new-job draft (issue #55; mirrors applGeneration #17).
+    let jobFormGeneration = 0;    
 
     function setField(name, value) {
         const el = jobForm.elements.namedItem(name);
@@ -466,6 +470,7 @@
     }
 
     function openJobModal(mode, link) {
+        jobFormGeneration++;                          // new form identity (issue #55)
         jobForm.reset();                              // clears anything left over from a previous open
         jobMode = mode;
 
@@ -488,6 +493,7 @@
         if (first) first.focus();
     }
     function closeJobCreateModal() {
+        jobFormGeneration++;                          // invalidate any in-flight submit (issue #55)
         jobCreateModal.classList.remove("open");
         jobCreateModal.setAttribute("aria-hidden", "true");
     }
@@ -538,6 +544,7 @@
     // Post / Save without leaving the page
     jobForm.addEventListener("submit", async (e) => {
         e.preventDefault();
+        const myGen = jobFormGeneration;                         // this submission's form identity (issue #55)
         const btn = jobForm.querySelector(".post-btn");
         btn.disabled = true;
         try {
@@ -547,16 +554,19 @@
                 headers: { "X-Requested-With": "XMLHttpRequest" },   // tells the view to answer with JSON
                 credentials: "same-origin",
             });
+            if (myGen !== jobFormGeneration) return;             // form moved on: drop the stale response (issue #55)
             if (res.ok) {
                 window.location.reload();                            // saved: refresh the list
             } else if (res.status === 400) {
                 const data = await res.json();
+                if (myGen !== jobFormGeneration) return;         // superseded after body read
                 const messages = Array.from(new Set(data.errors || []));   // each message only once
                 showJobErrorAlert(messages.join(" ") || "Could not save the job post.");
             } else {
                 jobForm.submit();                                    // anything unexpected: normal submit
             }
         } catch (err) {
+            if (myGen !== jobFormGeneration) return;             // superseded: don't fall back to a full submit
             jobForm.submit();                                        // network problem: normal submit
         } finally {
             btn.disabled = false;

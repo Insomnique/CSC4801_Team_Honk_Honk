@@ -597,14 +597,37 @@ class BookingEligibilityTests(TestCase):
         response = self.client.post(reverse("jobs:book_slot", args=[self.slot.pk]), {"application_pk": self.other_app.pk})
         self.assertEqual(response.status_code, 403)
 
-    def test_slot_from_other_employer_403(self):
+    def test_slot_from_other_employer_404(self):
         other_slot = Slot.objects.create(
             employer=self.other_emp,
             **_slot_window(timedelta(hours=1)),
         )
         self.client.login(username="bcand", password="pw")
         response = self.client.post(reverse("jobs:book_slot", args=[other_slot.pk]), {"application_pk": self.app.pk})
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 404)
+
+    def test_issue_44_no_slot_existence_oracle(self):
+        """Issue #44 (FP-AUTH-3): existing vs missing objects must be indistinguishable to an
+        unauthorized caller. Authorization runs before existence is exposed."""
+        self.client.login(username="bcand", password="pw")
+        missing = 999999
+        other_slot = Slot.objects.create(employer=self.other_emp, **_slot_window(timedelta(hours=1)))
+ 
+        # (A) another candidate's application: existing vs missing slot identical (403)
+        a1 = self.client.post(reverse("jobs:book_slot", args=[self.slot.pk]), {"application_pk": self.other_app.pk})
+        a2 = self.client.post(reverse("jobs:book_slot", args=[missing]), {"application_pk": self.other_app.pk})
+        self.assertEqual(a1.status_code, a2.status_code); self.assertEqual(a1.status_code, 403)
+ 
+        # (B) own application, other-employer slot vs missing slot identical (404)
+        b1 = self.client.post(reverse("jobs:book_slot", args=[other_slot.pk]), {"application_pk": self.app.pk})
+        b2 = self.client.post(reverse("jobs:book_slot", args=[missing]), {"application_pk": self.app.pk})
+        self.assertEqual(b1.status_code, b2.status_code); self.assertEqual(b1.status_code, 404)
+ 
+        # (C) a nonexistent application id matches another candidate's application (both 403)
+        c1 = self.client.post(reverse("jobs:book_slot", args=[self.slot.pk]), {"application_pk": 999999})
+        self.assertEqual(c1.status_code, 403)
+ 
+        self.assertFalse(Booking.objects.exists())
 
     def test_non_interviewing_application_409(self):
         self.app.status = "pending"

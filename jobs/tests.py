@@ -269,6 +269,26 @@ class JobCrudTests(TestCase):
         job.refresh_from_db()
         self.assertEqual(job.title, "One line title")
         self.assertEqual(job.description, "new")
+    
+    def test_job_title_has_no_browser_maxlength_and_long_title_saves(self):
+        """Issue #62: the HTML maxlength counts UTF-16 units and would cut a valid title."""
+        self.client.login(username="emp1", password="pw")
+        html = self.client.get(reverse("jobs:job_create")).content.decode()
+        self.assertNotIn('maxlength="200"', html)
+        title = "Backend Engineer " + "\U00020BB7" * 100      # 117 code points
+        response = self.client.post(reverse("jobs:job_create"), {
+            "title": title, "description": "d", "required_skills": "",
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(Job.objects.get().title, title)
+
+    def test_job_title_over_server_limit_still_rejected(self):
+        self.client.login(username="emp1", password="pw")
+        response = self.client.post(reverse("jobs:job_create"), {
+            "title": "x" * 201, "description": "d", "required_skills": "",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(Job.objects.count(), 0)
 
 class CandidateDashboardTests(TestCase):
     def setUp(self):

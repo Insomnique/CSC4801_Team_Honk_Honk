@@ -21,6 +21,10 @@ class JobForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         if self.instance and isinstance(self.instance.required_skills, list):
             self.initial["required_skills"] = ", ".join(self.instance.required_skills)
+        # Browsers count maxlength in UTF-16 units, Django's max_length counts
+        # code points, so the attribute silently truncates valid input that
+        # contains emoji/CJK Extension B (issue #62). The server validates instead.
+        self.fields["title"].widget.attrs.pop("maxlength", None)
 
     def clean_required_skills(self):
         raw = self.cleaned_data.get("required_skills") or ""

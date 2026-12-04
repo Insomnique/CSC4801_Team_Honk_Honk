@@ -219,6 +219,21 @@ class ProfileTests(TestCase):
     def test_root_redirects_to_home(self):
         response = self.client.get("/")
         self.assertRedirects(response, reverse("accounts:home"), fetch_redirect_response=False)
+    
+    def test_profile_name_fields_have_no_browser_maxlength(self):
+        """Issue #62: display_name and company_name must not carry a UTF-16 maxlength."""
+        User.objects.create_user(username="ml_c", email="ml_c@e.com", password="pw", role="candidate")
+        self.client.login(username="ml_c", password="pw")
+        response = self.client.get(reverse("accounts:candidate_profile"))
+        self.assertContains(response, 'name="display_name"')   # the input is really on this page
+        self.assertNotContains(response, "maxlength")
+        self.client.logout()
+
+        User.objects.create_user(username="ml_e", email="ml_e@e.com", password="pw", role="employer")
+        self.client.login(username="ml_e", password="pw")
+        response = self.client.get(reverse("accounts:employer_profile"))
+        self.assertContains(response, 'name="company_name"')
+        self.assertNotContains(response, "maxlength")
 
 class EmailUniquenessRaceTests(TransactionTestCase):
     """FP-AUTH-1: email uniqueness enforced at the DB level, not just the form."""

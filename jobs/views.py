@@ -318,17 +318,25 @@ def book_slot(request, slot_pk):
 
     try:
         with transaction.atomic():
-            # Lock the slot, then the application, so a concurrent booking or delete waits its turn
-            # and every rule below is checked against the latest committed data (issue #9)
-            slot = get_object_or_404(Slot.objects.select_for_update(), pk=slot_pk)
-            app = get_object_or_404(Application.objects.select_for_update(), pk=application_pk)
-
-            # Rule 1: candidate owns the application
-            if app.candidate_id != request.user.id:
+            
+            # Rule 1: candidate owns the application (scoped: a missing app and another
+            # candidate's app are indistinguishable, both 403, before any slot lookup)
+            app = (
+                Application.objects.select_for_update()
+                .filter(pk=application_pk, candidate_id=request.user.id)
+                .first()
+            )
+            if app is None:
                 return HttpResponseForbidden("Not your application.")
-            # Rule 2: slot belongs to the employer of the application's job
-            if slot.employer_id != app.job.employer_id:
-                return HttpResponseForbidden("Slot is not from this job's employer.")
+            # Rule 2: slot belongs to the application's employer (scoped: a nonexistent,
+            # deleted, or other-employer slot all return an identical 404 — issue #44)
+            slot = (
+                Slot.objects.select_for_update()
+                .filter(pk=slot_pk, employer_id=app.job.employer_id)
+                .first()
+            )
+            if slot is None:
+                raise Http404("Slot not found.")
             # Rule 3: application status is interviewing
             if app.status != Application.Status.INTERVIEWING:
                 return HttpResponse("Application is not in Interviewing status.", status=409)

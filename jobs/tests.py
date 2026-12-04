@@ -234,6 +234,41 @@ class JobCrudTests(TestCase):
         response = self.client.get(reverse("jobs:job_list"))
         self.assertEqual(response.status_code, 302)
         self.assertIn("/accounts/login/", response.url)
+    
+    def test_title_with_line_break_rejected_on_create(self):
+        """Issue #69: a title the single-line edit popup cannot round-trip must not be stored."""
+        self.client.login(username="emp1", password="pw")
+        for bad in ("Backend\nEngineer", "Data\r\nAnalyst"):
+            with self.subTest(title=bad):
+                response = self.client.post(reverse("jobs:job_create"), {
+                    "title": bad, "description": "d", "required_skills": "",
+                })
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, "single line")
+        self.assertEqual(Job.objects.count(), 0)
+
+    def test_title_with_line_break_rejected_on_edit(self):
+        job = Job.objects.create(employer=self.emp, title="Original", description="x")
+        self.client.login(username="emp1", password="pw")
+        response = self.client.post(
+            reverse("jobs:job_edit", args=[job.pk]),
+            {"title": "Back\nend", "description": "x", "required_skills": ""},
+            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+        )
+        self.assertEqual(response.status_code, 400)
+        job.refresh_from_db()
+        self.assertEqual(job.title, "Original")
+
+    def test_description_only_edit_keeps_title(self):
+        job = Job.objects.create(employer=self.emp, title="One line title", description="old")
+        self.client.login(username="emp1", password="pw")
+        response = self.client.post(reverse("jobs:job_edit", args=[job.pk]), {
+            "title": "One line title", "description": "new", "required_skills": "",
+        })
+        self.assertEqual(response.status_code, 302)
+        job.refresh_from_db()
+        self.assertEqual(job.title, "One line title")
+        self.assertEqual(job.description, "new")
 
 class CandidateDashboardTests(TestCase):
     def setUp(self):

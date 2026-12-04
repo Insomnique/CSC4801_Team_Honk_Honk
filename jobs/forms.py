@@ -25,6 +25,16 @@ class JobForm(forms.ModelForm):
     def clean_required_skills(self):
         raw = self.cleaned_data.get("required_skills") or ""
         return [p.strip() for p in raw.split(",") if p.strip()]
+    
+    def clean_title(self):
+        title = self.cleaned_data["title"]
+        # The title is single-line: the edit popup puts it in an <input>, and the
+        # browser silently strips line breaks from an input's value, which would
+        # rewrite the stored title on an unrelated later edit (issue #69).
+        # splitlines() covers \n, \r\n, \r and the other Unicode line boundaries.
+        if len(title.splitlines()) > 1:
+            raise forms.ValidationError("Job title must be a single line.")
+        return title
 
     def save(self, commit=True):
         instance = super().save(commit=False)

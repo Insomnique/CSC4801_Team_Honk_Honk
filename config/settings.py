@@ -38,10 +38,12 @@ INSTALLED_APPS = [
     'django.contrib.contenttypes',
     'django.contrib.sessions',
     'django.contrib.messages',
-    'django.contrib.staticfiles',
-    'django.contrib.postgres',
+    # accounts/jobs precede staticfiles so accounts' runserver override (which wraps
+    # static serving in SafeStaticFilesHandler, issue #83) wins command discovery.
     "accounts",
     "jobs",
+    'django.contrib.staticfiles',
+    'django.contrib.postgres',
 ]
 
 MIDDLEWARE = [

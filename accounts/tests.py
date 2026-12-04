@@ -229,6 +229,37 @@ class EmailUniquenessRaceTests(TransactionTestCase):
                     username="second", email="DUP@example.com", password="pw"
                 )
 
+class RegisterRaceTests(TestCase):
+    """Issue #53 / FP-AUTH-1: the concurrent same-username registration conflict path. When two
+    registrations both pass form validation for the same username but the DB unique constraint
+    fires on insert, register() must yield exactly one account plus a 'username' form error — the
+    IntegrityError branch of accounts/views.py::register — not a 500."""
+ 
+    def test_concurrent_same_username_one_wins_one_form_error(self):
+        from unittest.mock import patch
+        from accounts.forms import RegisterForm
+        # The winner already holds the username.
+        User.objects.create_user(
+            username="racer", email="winner@example.com", password="pw", role="candidate"
+        )
+        # Simulate the TOCTOU window: the loser's form passed uniqueness validation (the username
+        # looked free), so bypass the two uniqueness pre-checks and let the DB constraint fire
+        # inside register()'s transaction.atomic() save. The loser's email is distinct, so the
+        # conflict is specifically on the username constraint.
+        with patch.object(RegisterForm, "clean_username", lambda self: self.cleaned_data.get("username")), \
+             patch.object(User, "validate_unique", lambda self, exclude=None: None):
+            resp = self.client.post(reverse("accounts:register"), {
+                "username": "racer",
+                "email": "loser@example.com",
+                "role": "candidate",
+                "password1": "Sup3rSecret!",
+                "password2": "Sup3rSecret!",
+            })
+        self.assertEqual(resp.status_code, 200)                              # re-rendered form, not a 500
+        self.assertEqual(User.objects.filter(username="racer").count(), 1)   # exactly one account
+        # the error must come from register()'s IntegrityError handler, not form-level validation
+        self.assertIn("That username is already taken.", resp.context["form"].errors["username"])
+
 class DashboardCalendarTests(TestCase):
     """Issue #12: dashboard calendar uses UTC and auto-jumps to the month of the first upcoming interview."""
 

@@ -34,7 +34,7 @@ team-honk container (from Dockerfile: python:3.12.8-slim + PostgreSQL)
 
 ### Jobs
 
-- **Job** — `ForeignKey(User, role=employer)`, `title`, `description`, `required_skills` (JSON list), `is_deleted` (soft-delete flag), `created_at`.
+- **Job** — `ForeignKey(User, role=employer)`, `title`, `description`, `required_skills` (JSON list), `is_deleted` (soft-delete flag), `created_at`. The `title` is single-line: `JobForm.clean_title` rejects line breaks so a later edit (whose popup `<input>` silently strips them) cannot rewrite the stored title.
 - **Application** — `ForeignKey(User, role=candidate)`, `ForeignKey(Job)`, `status` (enum: `pending` | `interviewing` | `rejected` | `accepted`, default `pending`), `created_at`; **UNIQUE(candidate, job)** — one application per candidate per job, enforced by the database.
 - **Slot** — `ForeignKey(User, role=employer)`, `start_time`, `end_time`; validated as future, exactly 30 minutes. The database enforces the duration with two `CHECK` constraints: `slot_exactly_30_minutes` (`end_time = start_time + 30 min`) and `slot_end_after_start` (`end_time > start_time`). Slots belong to an employer, not a job; a job's interviews are reached through its applications.
 **Timezone.** All slot times are stored and displayed in **UTC** (`TIME_ZONE = "UTC"`, `USE_TZ = True`). The slot form's "Start time (UTC)" field is read as UTC, and every page that shows a slot or booking time labels it "UTC". For example, 10:00 in Perth (UTC+8) is entered as 02:00.
@@ -60,7 +60,8 @@ Application     ─1:1─ Booking ─1:1─ Slot
   - `@login_required` on the view;
   - explicit role check (e.g. `if request.user.role != "candidate": return 403`);
   - object ownership check after fetching the object with `get_object_or_404`.
-- **Malformed session cookie** — a `sessionid` cookie whose value contains a NUL byte is dropped by `accounts/middleware.py::DropMalformedSessionCookieMiddleware` (ordered before `SessionMiddleware`), so it is treated as no session rather than reaching the PostgreSQL session lookup, where a NUL in a text parameter would raise `DataError` and return an unauthenticated 500 (issue #93).
+- **Malformed session cookie** — a `sessionid` cookie whose value contains a NUL byte is dropped by `accounts/middleware.py::DropMalformedSessionCookieMiddleware` (ordered before `SessionMiddleware`), so it is treated as no session rather than reaching the PostgreSQL session lookup, where a NUL in a text parameter would raise `DataError` and return an unauthenticated 500.
+- **Static path traversal** — the image serves static files via `runserver --insecure`, whose `StaticFilesHandler` runs before middleware and only converts `Http404`. A `/static/` path that decodes to a `..` segment names no file the app serves; `accounts/staticfiles_handler.py::SafeStaticFilesHandler` (installed by an `accounts` `runserver` override) returns 404 for it rather than letting `SuspiciousFileOperation` escape as an unauthenticated 500.
 - **Response contract**:
   - unauthenticated → 302 redirect to `/accounts/login/`
   - authenticated but wrong role or wrong owner → 403
@@ -139,9 +140,9 @@ The race condition: two candidates concurrently attempt to book the same slot. T
 2. Load the slot `select_for_update()`, scoped to the application's employer. A nonexistent slot, a slot deleted by a concurrent request, and a slot belonging to another employer are indistinguishable — all return 404. This also preserves the delete-race requirement: a slot deleted mid-booking is reported as 404.
 3. Check the remaining eligibility rules under the lock: status is Interviewing (409), slot is in the future (409) and not already booked (409 "Slot already booked"), application has no booking yet (409 "Application already has a booking.").
 4. Create the booking.
- 
+
 Locks are always taken in the same order (application, then slot), so two bookings cannot deadlock each other.
- 
+
 **Tested**: `AtomicityTests.test_concurrent_double_booking_one_wins` (the UNIQUE constraint rejects a second booking for the same slot); `BookingEligibilityTests.test_slot_already_booked_by_other_409` (409 "Slot already booked" end to end); `BookingEligibilityTests.test_slot_from_other_employer_404` and `test_issue_44_no_slot_existence_oracle` (an other-employer slot and a missing slot are both 404, so the handler is not an existence oracle — issue #44); `DeleteRaceTests.test_booking_racing_a_slot_delete_returns_404` and `test_same_application_booking_two_slots_at_once_reports_application_conflict` (two concurrent requests, synchronized with a barrier).
 
 ## 7. Security controls
@@ -154,6 +155,7 @@ Locks are always taken in the same order (application, then slot), so two bookin
 | **Secrets (FP-SEC-4)** | `SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY") or get_random_secret_key()`; `DEBUG = os.environ.get("DJANGO_DEBUG") == "1"`. `.env.example` contains placeholders only. `.env` is in `.gitignore`. |
 | **Password storage (FP-AUTH-2)** | Django's default PBKDF2-SHA256 hashing; tested in `PasswordStorageTests.test_password_is_hashed`. |
 | **Malformed session cookie (FP-AUTH-3)** | `accounts/middleware.py::DropMalformedSessionCookieMiddleware` (before `SessionMiddleware`) drops a `sessionid` cookie containing a NUL byte, so a malformed cookie is treated as no session instead of 500ing every page at the session lookup. Tested in `MalformedSessionCookieTests`. |
+| **Static path traversal (FP-SEC-1)** | `runserver --insecure` serves static files through `accounts/staticfiles_handler.py::SafeStaticFilesHandler`, which maps `SuspiciousFileOperation` (a `/static/` path containing a `..` segment) to 404 instead of an unhandled 500; nothing outside the static root is served either way. Tested in `StaticPathTraversalTests`. |
 | **Test isolation (FP-SEC-4)** | Every test uses Django's isolated `test_honk` database, created and destroyed by `manage.py test`. No real third-party services called. |
 
 ## 8. UI screens

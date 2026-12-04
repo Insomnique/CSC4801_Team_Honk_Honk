@@ -1,4 +1,4 @@
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 from django.db import IntegrityError, transaction
 from django.test import TransactionTestCase
@@ -580,3 +580,43 @@ class MalformedSessionCookieTests(TestCase):
         resp = self.client.get(reverse("accounts:dashboard"), HTTP_COOKIE=self.NUL_COOKIE)
         self.assertEqual(resp.status_code, 302)
         self.assertIn(reverse("accounts:login"), resp["Location"])
+ 
+class StaticPathTraversalTests(SimpleTestCase):
+    """Issue #83: runserver --insecure serves static files through StaticFilesHandler,
+    which runs before Django's middleware and only converts Http404. A /static/ path
+    decoding to a '..' segment makes the finder raise SuspiciousFileOperation, which
+    escapes as an unauthenticated HTTP 500. SafeStaticFilesHandler maps it to 404 --
+    the same as any other /static/ path that resolves to nothing (SPEC.md section 3)."""
+ 
+    def _safe_handler(self):
+        from django.core.handlers.wsgi import WSGIHandler
+        from accounts.staticfiles_handler import SafeStaticFilesHandler
+        return SafeStaticFilesHandler(WSGIHandler())
+ 
+    def test_encoded_dotdot_static_path_returns_404(self):
+        from django.test import RequestFactory
+        handler = self._safe_handler()
+        for path in (
+            "/static/%2e%2e",
+            "/static/%2e%2e/config/settings.py",
+            "/static/x/%2e%2e/%2e%2e/manage.py",
+        ):
+            with self.subTest(path=path):
+                resp = handler.get_response(RequestFactory().get(path))
+                self.assertEqual(resp.status_code, 404)
+ 
+    def test_missing_static_file_still_returns_404(self):
+        from django.test import RequestFactory
+        resp = self._safe_handler().get_response(RequestFactory().get("/static/nonexistent.css"))
+        self.assertEqual(resp.status_code, 404)
+    
+    def test_stock_handler_raises_suspicious_operation(self):
+        # Pins the regression cause: the stock StaticFilesHandler raises
+        # SuspiciousFileOperation (which runserver turns into a 500) for the same input.
+        from django.test import RequestFactory
+        from django.contrib.staticfiles.handlers import StaticFilesHandler
+        from django.core.handlers.wsgi import WSGIHandler
+        from django.core.exceptions import SuspiciousFileOperation
+        base = StaticFilesHandler(WSGIHandler())
+        with self.assertRaises(SuspiciousFileOperation):
+            base.get_response(RequestFactory().get("/static/%2e%2e/config/settings.py"))

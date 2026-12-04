@@ -593,6 +593,14 @@
                 credentials: "same-origin",
             });
             if (myGen !== applGeneration) return;   // superseded: drop response
+            // Session expired: fetch silently follows the 302 to the login page and
+            // returns 200, so res.ok is true. Detect the followed redirect and send the
+            // whole window to login instead of injecting the login HTML into the modal
+            // (issue #79 / FP-AUTH-3).
+            if (res.redirected && res.url.indexOf("/accounts/login/") !== -1) {
+                window.location.href = res.url;
+                return;
+            }
             if (!res.ok) throw new Error("bad response");
             const html = await res.text();
             if (myGen !== applGeneration) return;   // superseded after body read

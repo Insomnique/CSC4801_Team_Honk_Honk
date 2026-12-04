@@ -153,6 +153,19 @@ class JobCrudTests(TestCase):
             username="cand1", email="c1@e.com", password="pw", role="candidate"
         )
 
+    def test_applicants_popup_navigates_to_login_on_session_expiry(self):
+        # Issue #79: when the employer's session has expired, the Applicants popup's
+        # fetch() silently follows the 302 to /accounts/login/ (res.ok === true), so the
+        # handler must detect the followed redirect and send the whole window to login
+        # rather than injecting the login HTML into the modal. FP-AUTH-3 / FP-EMP-3.
+        self.client.login(username="emp1", password="pw")
+        resp = self.client.get(reverse("jobs:job_list"))
+        self.assertEqual(resp.status_code, 200)
+        body = resp.content.decode()
+        self.assertIn("res.redirected", body)
+        self.assertIn("/accounts/login/", body)
+        self.assertIn("window.location.href = res.url", body)
+
     def test_employer_can_create_job(self):
         self.client.login(username="emp1", password="pw")
         response = self.client.post(reverse("jobs:job_create"), {

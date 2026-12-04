@@ -665,7 +665,7 @@
         document.getElementById("delete-alert-title").textContent = confirming ? "Delete Post" : "Can’t Delete Post";
         document.getElementById("delete-alert-text").textContent = confirming
             ? `Are you sure you want to delete “${title}”?`
-            : `“${title}” can’t be deleted because it has applicants or slots.`;
+            : `“${title}” can’t be deleted because it has applicants.`;
         deleteBtn.textContent = confirming ? "Yes" : "OK";
         deleteBtn.dataset.mode = mode;
         deleteAlert.classList.add("open");

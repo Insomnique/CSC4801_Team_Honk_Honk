@@ -524,7 +524,7 @@ const todayIso = `${nowUtc.getUTCFullYear()}-${String(nowUtc.getUTCMonth()+1).pa
 const nowMs = nowUtc.getTime();
 const upcoming = interviews
     .filter(iv => {
-        const endIso = iv.date + "T" + iv.time.split("-")[1] + ":00Z";
+        const endIso = iv.end_date + "T" + iv.time.split("-")[1] + ":00Z";
         return new Date(endIso).getTime() > nowMs;
     })
     .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
@@ -544,7 +544,7 @@ const infoBody = document.getElementById("cal-info-body");
 const monthLabel = document.getElementById("cal-month-label");
 
 function interviewsFor(iso) {
-    return interviews.filter(iv => iv.date === iso);
+    return interviews.filter(iv => iv.date === iso || iv.end_date === iso);
 }
 
 function renderInfo(iso, isToday) {
@@ -564,8 +564,7 @@ function renderInfo(iso, isToday) {
         const li = document.createElement("li");
         const time = document.createElement("span");
         time.className = "mini-title";
-        time.textContent = iv.time + " UTC";
-        const meta = document.createElement("span");
+        time.textContent = iv.time + " UTC" + (iv.end_date !== iv.date ? ` (ends ${iv.end_date})` : "");        const meta = document.createElement("span");
         meta.className = "mini-meta";
         meta.textContent = `${iv.with} · ${iv.job}`;
         li.append(time, " ", meta);

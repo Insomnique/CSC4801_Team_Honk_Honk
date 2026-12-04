@@ -312,6 +312,47 @@ class DashboardCalendarTests(TestCase):
         self.assertContains(response, "iv.time.split")
         self.assertContains(response, "getTime() > nowMs")
 
+class OvernightInterviewDisplayTests(TestCase):
+    """Issue #46: a 30-min slot that crosses midnight UTC must carry its end date so the
+    label is unambiguous and the calendar dates/filters it on the real end day."""
+ 
+    def setUp(self):
+        from datetime import datetime, timedelta, timezone as dt_tz
+        from django.utils import timezone
+        from accounts.models import CandidateProfile
+        from jobs.models import Application, Booking, Job, Slot
+ 
+        self.emp = User.objects.create_user(
+            username="on_emp", email="on_emp@e.com", password="pw", role="employer")
+        self.cand = User.objects.create_user(
+            username="on_cand", email="on_cand@e.com", password="pw", role="candidate")
+        CandidateProfile.objects.create(user=self.cand, display_name="On Cand", skills=["Python"])
+        job = Job.objects.create(employer=self.emp, title="Night Job", description="d", required_skills=[])
+        app = Application.objects.create(candidate=self.cand, job=job, status="interviewing")
+ 
+        day = (timezone.now() + timedelta(days=30)).date()
+        self.start = datetime(day.year, day.month, day.day, 23, 45, tzinfo=dt_tz.utc)
+        self.end = self.start + timedelta(minutes=30)
+        slot = Slot.objects.create(employer=self.emp, start_time=self.start, end_time=self.end)
+        Booking.objects.create(application=app, slot=slot)
+
+    def test_dashboard_interview_carries_distinct_end_date(self):
+        self.client.login(username="on_cand", password="pw")
+        resp = self.client.get(reverse("accounts:dashboard"))
+        interviews = resp.context["interviews"]
+        self.assertEqual(len(interviews), 1)
+        iv = interviews[0]
+        self.assertEqual(iv["date"], self.start.strftime("%Y-%m-%d"))
+        self.assertEqual(iv["end_date"], self.end.strftime("%Y-%m-%d"))
+        self.assertNotEqual(iv["date"], iv["end_date"])
+        self.assertContains(resp, "iv.end_date")
+ 
+    def test_my_applications_label_shows_end_date_for_overnight(self):
+        self.client.login(username="on_cand", password="pw")
+        resp = self.client.get(reverse("jobs:my_applications"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, self.end.strftime("%Y-%m-%d %H:%M"))
+
 from django.test import Client
 
 

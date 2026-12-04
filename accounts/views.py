@@ -79,6 +79,7 @@ def dashboard(request):
             )
             interviews.append({
                 "date": start.strftime("%Y-%m-%d"),
+                "end_date": end.strftime("%Y-%m-%d"),
                 "time": f"{start.strftime('%H:%M')}-{end.strftime('%H:%M')}",
                 "with": name,
                 "job": b.application.job.title,
@@ -126,6 +127,7 @@ def dashboard(request):
         )
         interviews.append({
             "date": start.strftime("%Y-%m-%d"),
+            "end_date": end.strftime("%Y-%m-%d"),
             "time": f"{start.strftime('%H:%M')}-{end.strftime('%H:%M')}",
             "with": company,
             "job": b.application.job.title,

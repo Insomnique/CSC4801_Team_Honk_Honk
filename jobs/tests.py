@@ -1047,6 +1047,28 @@ class BookingVisibilityTests(TestCase):
         response = self.client.get(reverse("jobs:job_applicants", args=[self.job.pk]))
         self.assertContains(response, "Interview (UTC)")
         self.assertContains(response, self.when)
+
+    def test_employer_tables_show_end_date_for_overnight_interview(self):
+        # Issue #98: overnight interviews must show the next-day end date in the
+        # employer applicants tables, both the full page and the fetch() partial.
+        # The #46 fix covered the candidate side only. FP-SCHED-1.
+        start = (timezone.now() + timedelta(days=5)).replace(
+            hour=23, minute=45, second=0, microsecond=0
+        )
+        end = start + timedelta(minutes=30)  # 00:15 the next day
+        self.assertNotEqual(start.date(), end.date())
+        overnight = Slot.objects.create(employer=self.emp, start_time=start, end_time=end)
+        Booking.objects.create(application=self.app1, slot=overnight)
+        end_label = end.strftime("%Y-%m-%d %H:%M")
+        self.client.login(username="vis_emp", password="pw")
+        full = self.client.get(reverse("jobs:job_applicants", args=[self.job.pk]))
+        self.assertContains(full, end_label)
+        partial = self.client.get(
+            reverse("jobs:job_applicants", args=[self.job.pk]),
+            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+        )
+        self.assertTemplateUsed(partial, "jobs/_applicants_table.html")
+        self.assertContains(partial, end_label)        
  
     def test_applicants_table_partial_shows_booking(self):
         # The employer pages load the applicant list with fetch(); that partial must show the booking too.

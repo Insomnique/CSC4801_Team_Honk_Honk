@@ -248,7 +248,7 @@
                     <td class="status-{{ app.status }}">{{ app.get_status_display }}</td>
                     <td>
                         {% if app.booking %}
-                            Booked: {{ app.booking.slot.start_time|date:"Y-m-d H:i" }}–{{ app.booking.slot.end_time|date:"H:i" }} UTC
+                            Booked: {{ app.booking.slot.start_time|date:"Y-m-d H:i" }}–{% if app.booking.slot.start_time|date:"Y-m-d" == app.booking.slot.end_time|date:"Y-m-d" %}{{ app.booking.slot.end_time|date:"H:i" }}{% else %}{{ app.booking.slot.end_time|date:"Y-m-d H:i" }}{% endif %} UTC                        
                         {% elif app.status == "interviewing" %}
                             <a href="{% url 'jobs:bookable_slots' app.pk %}" class="book-link" data-title="{{ app.job.title }}">Book interview</a>
                         {% else %}—{% endif %}

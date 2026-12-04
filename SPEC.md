@@ -60,6 +60,7 @@ Application     ─1:1─ Booking ─1:1─ Slot
   - `@login_required` on the view;
   - explicit role check (e.g. `if request.user.role != "candidate": return 403`);
   - object ownership check after fetching the object with `get_object_or_404`.
+- **Malformed session cookie** — a `sessionid` cookie whose value contains a NUL byte is dropped by `accounts/middleware.py::DropMalformedSessionCookieMiddleware` (ordered before `SessionMiddleware`), so it is treated as no session rather than reaching the PostgreSQL session lookup, where a NUL in a text parameter would raise `DataError` and return an unauthenticated 500 (issue #93).
 - **Response contract**:
   - unauthenticated → 302 redirect to `/accounts/login/`
   - authenticated but wrong role or wrong owner → 403
@@ -130,17 +131,18 @@ Both the candidate dashboard (`candidate_dashboard`) and the employer applicant 
 The race condition: two candidates concurrently attempt to book the same slot. The requirement is that exactly one succeeds and the other fails with 409 and message "Slot already booked", with exactly one booking row in the database.
 
 **Mechanism**: two layers.
-1. **Row locks.** `book_slot` runs inside `transaction.atomic()` and loads the slot, then the application, with `select_for_update()`. Any other request for the same slot or application waits until the first one commits, then sees the latest data. `slot_delete` locks the slot the same way, so a booking and a delete of the same slot also take turns.
+1. **Row locks.** `book_slot` runs inside `transaction.atomic()` and loads the application (scoped to the caller), then the slot (scoped to the application's employer), with `select_for_update()`. Any other request for the same application or slot waits until the first one commits, then sees the latest data. `slot_delete` locks the slot the same way, so a booking and a delete of the same slot also take turns.
 2. **Database constraints.** `Booking.slot` and `Booking.application` are `OneToOneField`s, i.e. `UNIQUE` constraints in PostgreSQL, so a second booking for the same slot or application can never be stored. If one is ever attempted, the `IntegrityError` is caught and returns 409 "Slot already booked".
 
 **View logic** (`jobs/views.py::book_slot`), all inside one transaction:
-1. Lock the slot, then the application. If either no longer exists (for example, the slot was deleted by a concurrent request), return 404.
-2. Check the five eligibility rules under the lock: candidate owns the application (403), slot belongs to the application's employer (403), status is Interviewing (409), slot is in the future (409) and not already booked (409 "Slot already booked"), application has no booking yet (409 "Application already has a booking.").
-3. Create the booking.
-
-Locks are always taken in the same order (slot, then application), so two bookings cannot deadlock each other.
-
-**Tested**: `AtomicityTests.test_concurrent_double_booking_one_wins` (the UNIQUE constraint rejects a second booking for the same slot); `BookingEligibilityTests.test_slot_already_booked_by_other_409` (409 "Slot already booked" end to end); `DeleteRaceTests.test_booking_racing_a_slot_delete_returns_404` and `test_same_application_booking_two_slots_at_once_reports_application_conflict` (two concurrent requests, synchronized with a barrier).
+1. Load the application `select_for_update()`, scoped to the caller (`pk` **and** `candidate_id`). A missing application and another candidate's application are indistinguishable — both return 403 — so the handler never discloses whether an application id exists (FP-AUTH-3 non-disclosure).
+2. Load the slot `select_for_update()`, scoped to the application's employer. A nonexistent slot, a slot deleted by a concurrent request, and a slot belonging to another employer are indistinguishable — all return 404. This also preserves the delete-race requirement: a slot deleted mid-booking is reported as 404.
+3. Check the remaining eligibility rules under the lock: status is Interviewing (409), slot is in the future (409) and not already booked (409 "Slot already booked"), application has no booking yet (409 "Application already has a booking.").
+4. Create the booking.
+ 
+Locks are always taken in the same order (application, then slot), so two bookings cannot deadlock each other.
+ 
+**Tested**: `AtomicityTests.test_concurrent_double_booking_one_wins` (the UNIQUE constraint rejects a second booking for the same slot); `BookingEligibilityTests.test_slot_already_booked_by_other_409` (409 "Slot already booked" end to end); `BookingEligibilityTests.test_slot_from_other_employer_404` and `test_issue_44_no_slot_existence_oracle` (an other-employer slot and a missing slot are both 404, so the handler is not an existence oracle — issue #44); `DeleteRaceTests.test_booking_racing_a_slot_delete_returns_404` and `test_same_application_booking_two_slots_at_once_reports_application_conflict` (two concurrent requests, synchronized with a barrier).
 
 ## 7. Security controls
 
@@ -151,6 +153,7 @@ Locks are always taken in the same order (slot, then application), so two bookin
 | **XSS (FP-SEC-3)** | Django templates auto-escape all variables. No `|safe` on user input anywhere. `description` uses `|linebreaks`, which escapes. Test: `SecurityTests.test_xss_payload_is_escaped` saves `<script>alert(1)</script>` as a job title, renders the detail page, asserts `&lt;script&gt;` present and raw `<script>alert(1)</script>` absent. |
 | **Secrets (FP-SEC-4)** | `SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY") or get_random_secret_key()`; `DEBUG = os.environ.get("DJANGO_DEBUG") == "1"`. `.env.example` contains placeholders only. `.env` is in `.gitignore`. |
 | **Password storage (FP-AUTH-2)** | Django's default PBKDF2-SHA256 hashing; tested in `PasswordStorageTests.test_password_is_hashed`. |
+| **Malformed session cookie (FP-AUTH-3)** | `accounts/middleware.py::DropMalformedSessionCookieMiddleware` (before `SessionMiddleware`) drops a `sessionid` cookie containing a NUL byte, so a malformed cookie is treated as no session instead of 500ing every page at the session lookup. Tested in `MalformedSessionCookieTests`. |
 | **Test isolation (FP-SEC-4)** | Every test uses Django's isolated `test_honk` database, created and destroyed by `manage.py test`. No real third-party services called. |
 
 ## 8. UI screens

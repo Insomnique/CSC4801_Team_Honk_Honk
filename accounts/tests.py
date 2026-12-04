@@ -544,3 +544,24 @@ class PageScrollRegressionTests(TestCase):
                     f"{url_name} ({role}) clips page scrolling",
                 )
                 self.client.logout()
+ 
+class MalformedSessionCookieTests(TestCase):
+    """Issue #93: a session cookie containing a NUL byte must be treated as no session,
+    not crash. PostgreSQL rejects a NUL byte in a text parameter, so the session lookup
+    would otherwise raise DataError and return HTTP 500 on every page -- including the
+    public home and login pages -- before authentication. SPEC.md section 3 / FP-AUTH-3
+    require an unknown or malformed session cookie to behave like no session."""
+ 
+    # Django's cookie parser decodes the \000 escape in a quoted value to a NUL byte.
+    NUL_COOKIE = 'sessionid="abcdefgh\\000ijk"'
+ 
+    def test_nul_byte_session_cookie_does_not_crash_public_pages(self):
+        for name in ("accounts:home", "accounts:login"):
+            with self.subTest(page=name):
+                resp = self.client.get(reverse(name), HTTP_COOKIE=self.NUL_COOKIE)
+                self.assertEqual(resp.status_code, 200)
+ 
+    def test_nul_byte_session_cookie_dashboard_redirects_to_login(self):
+        resp = self.client.get(reverse("accounts:dashboard"), HTTP_COOKIE=self.NUL_COOKIE)
+        self.assertEqual(resp.status_code, 302)
+        self.assertIn(reverse("accounts:login"), resp["Location"])

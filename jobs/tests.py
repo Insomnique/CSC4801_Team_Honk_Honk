@@ -560,6 +560,26 @@ class ApplicantManagementTests(TestCase):
         self.assertEqual(scores["bob"], 50)
         self.assertEqual(scores["charlie"], 0)
 
+    def test_same_display_name_applicants_remain_distinguishable(self):
+        # Issue #82: two candidates with the same display name and skills otherwise
+        # render byte-identical rows, so the employer cannot tell which account an
+        # Update acts on. Each row must still expose a stable account identity
+        # (the unique username), in both the full page and the fetch() partial. FP-EMP-3.
+        from accounts.models import CandidateProfile
+        c1 = User.objects.create_user(username="alexlee1", email="al1@e.com", password="pw", role="candidate")
+        CandidateProfile.objects.create(user=c1, display_name="Alex Lee", skills=["Python", "SQL"])
+        c2 = User.objects.create_user(username="alexlee2", email="al2@e.com", password="pw", role="candidate")
+        CandidateProfile.objects.create(user=c2, display_name="Alex Lee", skills=["Python", "SQL"])
+        Application.objects.create(candidate=c1, job=self.job)
+        Application.objects.create(candidate=c2, job=self.job)
+        self.client.login(username="mgr", password="pw")
+        for xhr in (False, True):
+            with self.subTest(xhr=xhr):
+                extra = {"HTTP_X_REQUESTED_WITH": "XMLHttpRequest"} if xhr else {}
+                resp = self.client.get(reverse("jobs:job_applicants", args=[self.job.pk]), **extra)
+                self.assertContains(resp, "alexlee1")
+                self.assertContains(resp, "alexlee2")
+
     def test_other_employer_cannot_view_applicants(self):
         self.client.login(username="mgr2", password="pw")
         response = self.client.get(reverse("jobs:job_applicants", args=[self.job.pk]))

@@ -403,6 +403,35 @@ class DashboardCalendarTests(TestCase):
         self.assertContains(response, "iv.time.split")
         self.assertContains(response, "getTime() > nowMs")
 
+class RecommendedJobsLongCompanyTests(TestCase):
+    """Issue #76: a long company name must not squeeze the job title or hide the
+    match score in the candidate dashboard's Recommended Jobs card."""
+
+    def setUp(self):
+        from accounts.models import CandidateProfile, EmployerProfile
+        from jobs.models import Job
+        emp = User.objects.create_user(
+            username="lc_emp", email="lc_emp@e.com", password="pw", role="employer")
+        EmployerProfile.objects.create(user=emp, company_name="A" * 120)
+        Job.objects.create(employer=emp, title="Backend Engineer",
+                           description="d", required_skills=[])
+        cand = User.objects.create_user(
+            username="lc_cand", email="lc_cand@e.com", password="pw", role="candidate")
+        CandidateProfile.objects.create(user=cand, display_name="LC", skills=[])
+        self.client.login(username="lc_cand", password="pw")
+        self.html = self.client.get(reverse("accounts:dashboard")).content.decode()
+
+    def test_long_company_row_is_rendered_in_scoped_list(self):
+        self.assertIn("A" * 120, self.html)
+        self.assertIn('class="mini-list rec-list"', self.html)
+
+    def test_meta_can_shrink_and_is_capped(self):
+        rule = re.search(r"\.rec-list \.mini-meta\s*\{([^}]*)\}", self.html)
+        self.assertIsNotNone(rule)
+        self.assertRegex(rule.group(1), r"flex:\s*0 1 auto")
+        self.assertIn("max-width: 50%", rule.group(1))
+        self.assertIn("min-width: 0", rule.group(1))
+
 class OvernightInterviewDisplayTests(TestCase):
     """Issue #46: a 30-min slot that crosses midnight UTC must carry its end date so the
     label is unambiguous and the calendar dates/filters it on the real end day."""

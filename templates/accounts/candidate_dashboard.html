@@ -152,6 +152,17 @@
     .mini-list li:last-child { border-bottom: none; }
     .mini-title { font-weight: 600; }
     .mini-meta { color: #888; font-size: 13px; flex-shrink: 0; }
+    /* Recommended Jobs: a long company name wraps inside its half of the row
+       instead of squeezing the title and pushing the score out of view (issue #76) */
+    .rec-list li { align-items: flex-start; }
+    .rec-list .mini-title { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+    .rec-list .mini-meta {
+        flex: 0 1 auto;
+        max-width: 50%;
+        min-width: 0;
+        text-align: right;
+        overflow-wrap: anywhere;
+    }
     .more-link {
         margin: auto 0 0 0;
         padding-top: 12px;
@@ -438,7 +449,7 @@
                 </div>
                 {% if recommended %}
                     <div class="mini-scroll">
-                        <ul class="mini-list">
+                        <ul class="mini-list rec-list">
                             {% for score, job in recommended %}
                                 <li>
                                     <span class="mini-title">{{ job.title }}</span>

@@ -32,11 +32,17 @@ class CandidateProfileForm(forms.ModelForm):
         widget=forms.TextInput(attrs={"placeholder": "Python, SQL, Rust"}),
         help_text="Comma-separated. Example: Python, SQL, Rust",
     )
+    # The resume is free-form raw text: keep leading/trailing whitespace exactly
+    # as submitted (Django's CharField strips by default).
+    resume_text = forms.CharField(
+        required=False,
+        strip=False,
+        widget=forms.Textarea(attrs={"rows": 10}),
+    )
 
     class Meta:
         model = CandidateProfile
         fields = ("display_name", "skills", "resume_text")
-        widgets = {"resume_text": forms.Textarea(attrs={"rows": 10})}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

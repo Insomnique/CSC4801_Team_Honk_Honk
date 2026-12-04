@@ -167,6 +167,23 @@ class ProfileTests(TestCase):
         self.client.post(url, {"display_name": "R", "skills": "Python", "resume_text": "Second resume"})
         u.candidate_profile.refresh_from_db()
         self.assertEqual(u.candidate_profile.resume_text, "Second resume")
+    
+    def test_resume_whitespace_preserved(self):
+        """Issue #66: the raw-text resume must be stored exactly as submitted,
+        including first-line indentation and trailing blank lines."""
+        u = User.objects.create_user(username="ws", email="ws@e.com",
+                                     password="pw", role="candidate")
+        self.client.login(username="ws", password="pw")
+        url = reverse("accounts:candidate_profile")
+        resume = "    ALICE EXAMPLE\r\n    Backend engineer\r\n\r\nEXPERIENCE\r\n  - 5 years Python\r\n\r\n"
+        response = self.client.post(url, {
+            "display_name": "Alice", "skills": "Python, SQL", "resume_text": resume,
+        })
+        self.assertEqual(response.status_code, 302)
+        u.candidate_profile.refresh_from_db()
+        self.assertEqual(u.candidate_profile.resume_text, resume)
+        # Re-opening Edit Profile must show the same text, so a later save doesn't alter it.
+        self.assertEqual(self.client.get(url).context["form"]["resume_text"].value(), resume)
 
     def test_candidate_profile_403_for_employer(self):
         u = User.objects.create_user(username="ep", email="ep@e.com",

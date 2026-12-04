@@ -31,10 +31,15 @@ def register(request):
                 with transaction.atomic():
                     user = form.save()
             except IntegrityError as exc:
-                msg = str(exc)
-                if "accounts_user_username_key" in msg or "username" in msg.lower():
+                # Classify by the violated constraint's NAME from the DB diagnostic, not by
+                # searching the exception text: Postgres echoes the submitted value into that
+                # text, so an email (or username) that contains a constraint name would be
+                # misclassified — e.g. "username1@example.com" reported as a username conflict
+                # (issue #54). The diagnostic carries the actual constraint that fired.
+                constraint = getattr(getattr(exc.__cause__, "diag", None), "constraint_name", None)
+                if constraint == "accounts_user_username_key":
                     form.add_error("username", "That username is already taken.")
-                elif "uniq_user_email_ci" in msg or "email" in msg.lower():
+                elif constraint == "uniq_user_email_ci":
                     form.add_error("email", "An account with that email already exists.")
                 else:
                     raise

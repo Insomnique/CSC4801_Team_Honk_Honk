@@ -260,6 +260,34 @@ class RegisterRaceTests(TestCase):
         # the error must come from register()'s IntegrityError handler, not form-level validation
         self.assertIn("That username is already taken.", resp.context["form"].errors["username"])
 
+    def test_concurrent_same_email_containing_username_reports_email(self):
+        """Issue #54: when two registrations race for the same email and that email contains the
+        substring 'username', the loser must still get the EMAIL conflict on the email field."""
+        from unittest.mock import patch
+        from accounts.forms import RegisterForm
+        # The winner holds an email that contains "username".
+        User.objects.create_user(
+            username="winner", email="username1@example.com", password="pw", role="candidate"
+        )
+        # The loser uses a FREE username but the same email; bypass the email/uniqueness pre-checks
+        # so the DB email constraint (uniq_user_email_ci) is what fires inside register()'s atomic().
+        with patch.object(RegisterForm, "clean_email", lambda self: self.cleaned_data["email"].strip().lower()), \
+             patch.object(User, "validate_unique", lambda self, exclude=None: None), \
+             patch.object(User, "validate_constraints", lambda self, exclude=None: None):
+            resp = self.client.post(reverse("accounts:register"), {
+                "username": "loser_free",
+                "email": "username1@example.com",
+                "role": "candidate",
+                "password1": "Zx9!long-pass",
+                "password2": "Zx9!long-pass",
+            })
+        self.assertEqual(resp.status_code, 200)
+        form = resp.context["form"]
+        self.assertIn("email", form.errors)          # reported on the EMAIL field
+        self.assertNotIn("username", form.errors)    # NOT misclassified as a username conflict
+        self.assertIn("An account with that email already exists.", form.errors["email"])
+        self.assertEqual(User.objects.filter(username="loser_free").count(), 0)  # free username untouched        
+
 class DashboardCalendarTests(TestCase):
     """Issue #12: dashboard calendar uses UTC and auto-jumps to the month of the first upcoming interview."""
 

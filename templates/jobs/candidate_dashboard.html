@@ -341,8 +341,16 @@
 
 <script>
     const jobModal = document.getElementById("job-modal");
+    let currentJobPk = null;
+    const pendingPks = new Set();
+
+    function syncApplyButton() {
+        const btn = document.querySelector("#job-modal-form button[type='submit']");
+        if (btn) btn.disabled = pendingPks.has(currentJobPk);
+    }
 
     function openJobModal(pk) {
+        currentJobPk = pk;
         const data = document.getElementById("job-data-" + pk);
         document.getElementById("job-modal-title").textContent = data.dataset.title;
         document.getElementById("job-modal-company").textContent = data.dataset.company;
@@ -357,8 +365,10 @@
         document.querySelector("#job-modal .modal-body").scrollTop = 0;
         jobModal.classList.add("open");
         jobModal.setAttribute("aria-hidden", "false");
+        syncApplyButton();
     }
     function closeJobModal() {
+        currentJobPk = null;
         jobModal.classList.remove("open");
         jobModal.setAttribute("aria-hidden", "true");
     }
@@ -371,9 +381,6 @@
     });
     jobModal.addEventListener("click", (e) => {
         if (e.target === jobModal) closeJobModal();    // click on the dark background
-    });
-    document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") closeJobModal();
     });
 
     // Apply without leaving the page
@@ -395,29 +402,47 @@
     if (applyForm) {
         applyForm.addEventListener("submit", async (e) => {
             e.preventDefault();
-            const btn = applyForm.querySelector("button[type='submit']");
-            btn.disabled = true;
+
+            // Snapshot everything about the request NOW, before any await.
+            const requestPk = currentJobPk;
+            const requestUrl = applyForm.action;
+            const requestTitle = document.getElementById("job-modal-title").textContent;
+            const requestBody = new FormData(applyForm);
+
+            if (pendingPks.has(requestPk)) return;   // already in flight for this job
+            pendingPks.add(requestPk);
+            syncApplyButton();
+
             try {
-                const response = await fetch(applyForm.action, {
+                const response = await fetch(requestUrl, {
                     method: "POST",
-                    body: new FormData(applyForm),   // includes the CSRF token
+                    body: requestBody,
                     credentials: "same-origin",
                 });
+
                 if (response.redirected) {
-                    window.location.href = response.url;   // new application: go to My Applications
-                } else if (response.status === 409) {
-                    openAlert("Already Applied", "You have already applied to this job.");
+                    window.location.href = response.url;   // real state change: always follow
+                    return;
+                }
+
+                if (response.status === 409) {
+                    openAlert("Already Applied", `You have already applied to "${requestTitle}".`);
                 } else if (response.status === 404) {
-                    openAlert("Job unavailable", "This job is no longer available.");
+                    openAlert("Job unavailable", `"${requestTitle}" is no longer available.`);
                 } else if (response.status === 403) {
-                    openAlert("Forbidden", "You cannot apply to this job.");
+                    openAlert("Forbidden", `You cannot apply to "${requestTitle}".`);
                 } else {
-                    openAlert("Error", "Something went wrong. Please try again.");
+                    openAlert("Error", `Something went wrong applying to "${requestTitle}". Please try again.`);
                 }
             } catch (err) {
-                applyForm.submit();                        // network problem: fall back to normal submit
+                if (currentJobPk === requestPk) {
+                    applyForm.submit();        // network problem: fall back to normal submit
+                } else {
+                    openAlert("Error", `Couldn't reach the server while applying to "${requestTitle}".`);
+                }
             } finally {
-                btn.disabled = false;
+                pendingPks.delete(requestPk);
+                syncApplyButton();             // reflects whichever job is open NOW
             }
         });
     }

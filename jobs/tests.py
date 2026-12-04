@@ -797,6 +797,27 @@ class BookingEligibilityTests(TestCase):
         self.assertEqual(response.status_code, 409)
         self.assertContains(response, "not in Interviewing", status_code=409)
 
+class BookingAlertWordingTests(TestCase):
+    """Issue #56: a 409 from the booking endpoint must never be headed
+    "Time Conflict". A lost race ("Slot already booked") is not a candidate
+    schedule conflict, and FP-SCHED-2 has no such condition."""
+
+    def setUp(self):
+        self.cand = User.objects.create_user(
+            username="t56_cand", email="t56@e.com", password="pw", role="candidate"
+        )
+        self.client.login(username="t56_cand", password="pw")
+        self.html = self.client.get(reverse("jobs:my_applications")).content.decode()
+
+    def test_no_time_conflict_wording(self):
+        self.assertNotIn("Time Conflict", self.html)
+        self.assertNotIn("overlaps with another interview", self.html)
+
+    def test_alert_heading_is_neutral_and_set_on_every_open(self):
+        self.assertIn('<h3 id="alert-title">Booking Unavailable</h3>', self.html)
+        self.assertIn("function openAlert(message, title =", self.html)
+        self.assertIn('getElementById("alert-title").textContent = title', self.html)
+
 
 class AtomicityTests(TestCase):
     """FP-SCHED-3: DB-level constraint, not application-level check."""

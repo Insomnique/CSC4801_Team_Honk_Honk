@@ -315,7 +315,7 @@
 <div class="alert-overlay" id="alert-modal" aria-hidden="true">
     <div class="alert-card" role="alertdialog" aria-modal="true" aria-labelledby="alert-title">
         <div class="alert-top">
-            <h3 id="alert-title">Time Conflict</h3>
+            <h3 id="alert-title">Booking Unavailable</h3>
             <button type="button" class="alert-x" id="alert-x" aria-label="Close">&times;</button>
         </div>
         <p class="alert-text" id="alert-text"></p>
@@ -366,7 +366,8 @@
 
     // ---- Alert ----
     const alertModal = document.getElementById("alert-modal");
-    function openAlert(message) {
+    function openAlert(message, title = "Booking Unavailable") {
+        document.getElementById("alert-title").textContent = title;
         document.getElementById("alert-text").textContent = message;
         alertModal.classList.add("open");
         alertModal.setAttribute("aria-hidden", "false");
@@ -461,7 +462,7 @@
             });
             if (res.status === 409) {
                 const text = (await res.text()).trim();
-                openAlert(text || "This time overlaps with another interview you have booked.");
+                openAlert(text || "This slot could not be booked.");
                 // Re-fetch the slots so the just-booked / conflicting one
                 // disappears from the still-open dialog (issue #26).
                 // openBookModal bumps bookDialogGeneration, so any in-flight

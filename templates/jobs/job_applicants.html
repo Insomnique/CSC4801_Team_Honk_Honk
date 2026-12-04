@@ -25,6 +25,7 @@
                 {% else %}
                     {{ app.candidate.username }}
                 {% endif %}
+                {% if app.candidate.candidate_profile.display_name %}<br><small class="appl-username">@{{ app.candidate.username }}</small>{% endif %}
             </td>
             <td>
                 {% if app.candidate.candidate_profile.skills %}

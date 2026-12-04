@@ -381,6 +381,75 @@ class ApplicationTests(TestCase):
         self.assertContains(response, "response.status === 404")
         self.assertContains(response, "response.status === 409")
 
+class DashboardApplyRaceRegressionTests(TestCase):
+    """Issue #43: a late apply response must be reported against the job that sent
+    it, not whichever job's dialog is open when the response arrives.
+
+    Django's test client does not run JavaScript, so these check the rendered
+    script for the properties that prevent the bug. A true end-to-end check
+    (slow-network Apply on job A, switch to job B) needs a browser test.
+    """
+
+    def setUp(self):
+        from accounts.models import CandidateProfile
+        self.cand = User.objects.create_user(
+            username="t43_cand", email="t43@e.com", password="pw", role="candidate"
+        )
+        CandidateProfile.objects.create(user=self.cand, display_name="T43", skills=["Python"])
+        self.emp = User.objects.create_user(
+            username="t43_emp", email="t43e@e.com", password="pw", role="employer"
+        )
+        Job.objects.create(employer=self.emp, title="A", description="d", required_skills=[])
+        Job.objects.create(employer=self.emp, title="B", description="d", required_skills=[])
+        self.client.login(username="t43_cand", password="pw")
+        self.html = self.client.get(reverse("jobs:candidate_dashboard")).content.decode()
+
+    def test_request_context_captured_before_await(self):
+        h = self.html
+        for snapshot in (
+            "const requestPk = currentJobPk",
+            "const requestUrl = applyForm.action",
+            'const requestTitle = document.getElementById("job-modal-title").textContent',
+            "const requestBody = new FormData(applyForm)",
+        ):
+            with self.subTest(snapshot=snapshot):
+                self.assertIn(snapshot, h)
+                self.assertLess(h.index(snapshot), h.index("await fetch("))
+
+    def test_fetch_uses_snapshot_not_shared_form_state(self):
+        # Reading applyForm.action after the await would target whichever job is open now.
+        self.assertContains(self.client.get(reverse("jobs:candidate_dashboard")), "await fetch(requestUrl")
+        self.assertNotIn("await fetch(applyForm.action", self.html)
+
+    def test_alerts_name_the_job_that_sent_the_request(self):
+        for message in (
+            'You have already applied to "${requestTitle}".',
+            '"${requestTitle}" is no longer available.',
+            'You cannot apply to "${requestTitle}".',
+            'Something went wrong applying to "${requestTitle}".',
+            'Couldn\'t reach the server while applying to "${requestTitle}".',
+        ):
+            with self.subTest(message=message):
+                self.assertIn(message, self.html)
+        # The old generic message that relied on whatever dialog was open for context.
+        self.assertNotIn(
+            'openAlert("Already Applied", "You have already applied to this job.")', self.html
+        )
+
+    def test_apply_button_tracked_per_job(self):
+        self.assertIn("const pendingPks = new Set()", self.html)
+        self.assertIn("pendingPks.has(requestPk)", self.html)
+        self.assertIn("pendingPks.delete(requestPk)", self.html)
+        # A late response must not re-enable the shared button for a different job.
+        self.assertNotIn("btn.disabled = false", self.html)
+
+    def test_network_fallback_only_resubmits_for_same_job(self):
+        self.assertIn("if (currentJobPk === requestPk)", self.html)
+
+    def test_single_escape_listener(self):
+        # Two listeners made Esc close the job dialog underneath an open alert.
+        self.assertEqual(self.html.count('addEventListener("keydown"'), 1)
+
 class ApplicantManagementTests(TestCase):
     def setUp(self):
         from accounts.models import CandidateProfile
